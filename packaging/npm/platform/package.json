@@ -1,0 +1,29 @@
+{
+  "name": "__SCOPE__/localdevtool-__PLATFORM__",
+  "version": "__VERSION__",
+  "description": "LocalDevTool for __PLATFORM__. This package is pulled in automatically; install __SCOPE__/localdevtool instead.",
+  "license": "Apache-2.0",
+  "author": "brein",
+  "homepage": "__REPOSITORY_URL__#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+__REPOSITORY_URL__.git"
+  },
+  "bugs": {
+    "url": "__REPOSITORY_URL__/issues"
+  },
+  "os": [
+    "__OS__"
+  ],
+  "cpu": [
+    "__CPU__"
+  ],
+  "files": [
+    "payload",
+    "payload.sha256"
+  ],
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

@@ -1,0 +1,493 @@
+// Package s3svc implements the S3 Wails service: bucket and object
+// management, batch deletes and streamed upload/download with progress
+// events.
+package s3svc
+
+import (
+	"context"
+	"fmt"
+	"io"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/aws/aws-sdk-go-v2/feature/s3/manager"
+	"github.com/aws/aws-sdk-go-v2/service/s3"
+	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/wailsapp/wails/v3/pkg/application"
+
+	"github.com/brein/awstool/internal/awscfg"
+	"github.com/brein/awstool/internal/profile"
+)
+
+// applicationGet returns the Wails app or nil before initialisation.
+func applicationGet() *application.App {
+	defer func() { _ = recover() }()
+	return application.Get()
+}
+
+// BucketInfo is one bucket row.
+type BucketInfo struct {
+	Name         string `json:"name"`
+	CreationDate int64  `json:"creationDate"` // unix ms
+}
+
+// ObjectInfo is one object row.
+type ObjectInfo struct {
+	Key          string `json:"key"`
+	Size         int64  `json:"size"`
+	LastModified int64  `json:"lastModified"` // unix ms
+	ETag         string `json:"etag"`
+}
+
+// ListResult is the ListObjectsV2 projection including common prefixes.
+type ListResult struct {
+	Objects   []ObjectInfo `json:"objects"`
+	Prefixes  []string     `json:"prefixes,omitempty"`
+	NextToken string       `json:"nextToken,omitempty"`
+}
+
+// FailedKey is one failed entry of a batch delete.
+type FailedKey struct {
+	Key string `json:"key"`
+	Err string `json:"err"`
+}
+
+// BatchDeleteResult reports a DeleteObjects call.
+type BatchDeleteResult struct {
+	Requested int         `json:"requested"`
+	Deleted   int         `json:"deleted"`
+	Errors    []FailedKey `json:"errors,omitempty"`
+}
+
+// ProgressEvent is emitted during uploads and downloads on "s3:progress".
+type ProgressEvent struct {
+	Phase   string  `json:"phase"` // upload | download
+	Bucket  string  `json:"bucket"`
+	Key     string  `json:"key"`
+	Loaded  int64   `json:"loaded"`
+	Total   int64   `json:"total"`
+	Percent float64 `json:"percent"`
+	Done    bool    `json:"done"`
+	Err     string  `json:"err,omitempty"`
+}
+
+// Service is the Wails service for S3 operations.
+type Service struct {
+	store *profile.Store
+}
+
+// NewService wires the service to the profile store.
+func NewService(store *profile.Store) *Service { return &Service{store: store} }
+
+func (s *Service) clients(ctx context.Context, connName string) (*s3.Client, *manager.Uploader, *manager.Downloader, error) { //nolint:staticcheck // goal requires feature/s3/manager
+	p, err := s.store.GetS3(connName)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	client, err := awscfg.S3Client(ctx, p)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	uploader := manager.NewUploader(client)     //nolint:staticcheck // goal requires feature/s3/manager
+	downloader := manager.NewDownloader(client) //nolint:staticcheck // goal requires feature/s3/manager
+	return client, uploader, downloader, nil
+}
+
+// EmitHook, when set, receives every progress event instead of the Wails
+// event bus. Intended for tests and custom observability sinks.
+var EmitHook func(ProgressEvent)
+
+func emit(ev ProgressEvent) {
+	if EmitHook != nil {
+		EmitHook(ev)
+		return
+	}
+	defer func() { _ = recover() }()
+	if app := applicationGet(); app != nil {
+		app.Event.Emit("s3:progress", ev)
+	}
+}
+
+// ConnTestResult reports a successful TestConn probe.
+type ConnTestResult struct {
+	Endpoint  string `json:"endpoint"`
+	Buckets   int32  `json:"buckets"`
+	Region    string `json:"region"`
+	ElapsedMs int64  `json:"elapsedMs"`
+}
+
+// TestConn probes a connection with ListBuckets, so plain S3-compatible
+// endpoints (MinIO, LocalStack) without STS still test fine.
+func (s *Service) TestConn(c profile.AWSConn) (ConnTestResult, error) {
+	ctx := context.Background()
+	client, err := awscfg.S3Client(ctx, c)
+	if err != nil {
+		return ConnTestResult{}, err
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	out, err := client.ListBuckets(ctx, &s3.ListBucketsInput{})
+	if err != nil {
+		return ConnTestResult{}, err
+	}
+	return ConnTestResult{
+		Endpoint:  c.EndpointURL,
+		Region:    c.Region,
+		Buckets:   int32(len(out.Buckets)),
+		ElapsedMs: time.Since(start).Milliseconds(),
+	}, nil
+}
+
+// ListBuckets returns all buckets of the account.
+func (s *Service) ListBuckets(connName string) ([]BucketInfo, error) {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return nil, err
+	}
+	out, err := client.ListBuckets(ctx, &s3.ListBucketsInput{})
+	if err != nil {
+		return nil, err
+	}
+	res := make([]BucketInfo, 0, len(out.Buckets))
+	for _, b := range out.Buckets {
+		info := BucketInfo{Name: *b.Name}
+		if b.CreationDate != nil {
+			info.CreationDate = b.CreationDate.UnixMilli()
+		}
+		res = append(res, info)
+	}
+	return res, nil
+}
+
+// CreateBucket creates a bucket in the profile's region, optionally enabling
+// versioning.
+func (s *Service) CreateBucket(connName, name string, versioning bool) error {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return err
+	}
+	input := &s3.CreateBucketInput{Bucket: &name}
+	p, err := s.store.GetS3(connName)
+	if err != nil {
+		return err
+	}
+	region := p.Region
+	if region == "" {
+		region = "us-east-1"
+	}
+	if region != "us-east-1" {
+		input.CreateBucketConfiguration = &s3types.CreateBucketConfiguration{
+			LocationConstraint: s3types.BucketLocationConstraint(region),
+		}
+	}
+	if _, err := client.CreateBucket(ctx, input); err != nil {
+		return err
+	}
+	if versioning {
+		status := s3types.BucketVersioningStatusEnabled
+		if _, err := client.PutBucketVersioning(ctx, &s3.PutBucketVersioningInput{
+			Bucket: &name,
+			VersioningConfiguration: &s3types.VersioningConfiguration{
+				Status: status,
+			},
+		}); err != nil {
+			return fmt.Errorf("bucket created but enabling versioning failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// DeleteBucket deletes a bucket (fails when non-empty).
+func (s *Service) DeleteBucket(connName, name string) error {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return err
+	}
+	_, err = client.DeleteBucket(ctx, &s3.DeleteBucketInput{Bucket: &name})
+	return err
+}
+
+// ListObjects lists a page of objects plus common prefixes (folders).
+func (s *Service) ListObjects(connName, bucket, prefix, token string, pageSize int32) (ListResult, error) {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return ListResult{}, err
+	}
+	input := &s3.ListObjectsV2Input{
+		Bucket:    &bucket,
+		Prefix:    strPtrIfSet(prefix),
+		Delimiter: strPtr("/"),
+	}
+	if token != "" {
+		input.ContinuationToken = &token
+	}
+	if pageSize > 0 {
+		input.MaxKeys = &pageSize
+	}
+	out, err := client.ListObjectsV2(ctx, input)
+	if err != nil {
+		return ListResult{}, err
+	}
+	res := ListResult{Objects: []ObjectInfo{}}
+	for _, o := range out.Contents {
+		info := ObjectInfo{Key: *o.Key, ETag: deref(o.ETag)}
+		if o.Size != nil {
+			info.Size = *o.Size
+		}
+		if o.LastModified != nil {
+			info.LastModified = o.LastModified.UnixMilli()
+		}
+		res.Objects = append(res.Objects, info)
+	}
+	for _, p := range out.CommonPrefixes {
+		res.Prefixes = append(res.Prefixes, *p.Prefix)
+	}
+	if out.NextContinuationToken != nil {
+		res.NextToken = *out.NextContinuationToken
+	}
+	return res, nil
+}
+
+// progressReader counts streamed bytes and emits throttled progress events:
+// on every >=1% change or at most every 100ms, whichever comes first (fast
+// local transfers still get smooth 1%-step progress).
+type progressReader struct {
+	r        io.Reader
+	total    int64
+	loaded   int64
+	lastEmit time.Time
+	lastPct  float64
+	bucket   string
+	key      string
+	mu       *sync.Mutex
+}
+
+func (p *progressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	p.loaded += int64(n)
+	pct := 0.0
+	if p.total > 0 {
+		pct = float64(p.loaded) / float64(p.total) * 100
+	}
+	if pct-p.lastPct >= 1 || time.Since(p.lastEmit) > 100*time.Millisecond {
+		p.lastEmit = time.Now()
+		p.lastPct = pct
+		emitProgress("upload", p.bucket, p.key, p.loaded, p.total, false, "")
+	}
+	return n, err
+}
+
+func emitProgress(phase, bucket, key string, loaded, total int64, done bool, errMsg string) {
+	var pct float64
+	if total > 0 {
+		pct = float64(loaded) / float64(total) * 100
+	}
+	emit(ProgressEvent{
+		Phase: phase, Bucket: bucket, Key: key,
+		Loaded: loaded, Total: total, Percent: pct,
+		Done: done, Err: errMsg,
+	})
+}
+
+// PutObject uploads a local file; >5MB bodies go through manager.Uploader's
+// multipart path with progress events.
+func (s *Service) PutObject(connName, bucket, key, filePath string) error {
+	ctx := context.Background()
+	_, uploader, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return err
+	}
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	st, err := f.Stat()
+	if err != nil {
+		return err
+	}
+	pr := &progressReader{r: f, total: st.Size(), bucket: bucket, key: key, mu: &sync.Mutex{}}
+	_, err = uploader.Upload(ctx, &s3.PutObjectInput{ //nolint:staticcheck // goal requires feature/s3/manager
+		Bucket: &bucket,
+		Key:    &key,
+		Body:   pr,
+	})
+	emitProgress("upload", bucket, key, st.Size(), st.Size(), true, errMsg(err))
+	return err
+}
+
+// DownloadObject streams an object to a local file with progress events.
+func (s *Service) DownloadObject(connName, bucket, key, destPath string) error {
+	ctx := context.Background()
+	client, _, downloader, err := s.clients(ctx, connName)
+	if err != nil {
+		return err
+	}
+	f, err := os.Create(destPath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+
+	// Total size via HEAD for accurate percentages.
+	var total int64
+	if head, err := client.HeadObject(ctx, &s3.HeadObjectInput{Bucket: &bucket, Key: &key}); err == nil {
+		if head.ContentLength != nil {
+			total = *head.ContentLength
+		}
+	}
+	cw := &progressWriterAt{w: f, total: total, bucket: bucket, key: key, lastEmit: time.Now()}
+	_, err = downloader.Download(ctx, cw, &s3.GetObjectInput{Bucket: &bucket, Key: &key}) //nolint:staticcheck // goal requires feature/s3/manager
+	emitProgress("download", bucket, key, cw.loaded, total, true, errMsg(err))
+	return err
+}
+
+// progressWriterAt wraps io.WriterAt (required by manager.Downloader, which
+// writes ranges out of order and from concurrent part goroutines) and emits
+// throttled progress events.
+type progressWriterAt struct {
+	w     io.WriterAt
+	total int64
+	// mu guards the progress bookkeeping below: WriteAt runs concurrently.
+	mu       sync.Mutex
+	loaded   int64 // max(off+n) across chunks
+	lastEmit time.Time
+	lastPct  float64
+	bucket   string
+	key      string
+}
+
+func (c *progressWriterAt) WriteAt(b []byte, off int64) (int, error) {
+	n, err := c.w.WriteAt(b, off)
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if v := off + int64(n); v > c.loaded {
+		c.loaded = v
+	}
+	pct := 0.0
+	if c.total > 0 {
+		pct = float64(c.loaded) / float64(c.total) * 100
+	}
+	if pct-c.lastPct >= 1 || time.Since(c.lastEmit) > 100*time.Millisecond {
+		c.lastEmit = time.Now()
+		c.lastPct = pct
+		emitProgress("download", c.bucket, c.key, c.loaded, c.total, false, "")
+	}
+	return n, err
+}
+
+// DeleteObject removes one object.
+func (s *Service) DeleteObject(connName, bucket, key string) error {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return err
+	}
+	_, err = client.DeleteObject(ctx, &s3.DeleteObjectInput{Bucket: &bucket, Key: &key})
+	return err
+}
+
+// DeleteObjects removes up to 1000 keys per API call.
+func (s *Service) DeleteObjects(connName, bucket string, keys []string) (BatchDeleteResult, error) {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return BatchDeleteResult{}, err
+	}
+	res := BatchDeleteResult{Requested: len(keys)}
+	for start := 0; start < len(keys); start += 1000 {
+		end := start + 1000
+		if end > len(keys) {
+			end = len(keys)
+		}
+		objects := make([]s3types.ObjectIdentifier, 0, end-start)
+		for _, k := range keys[start:end] {
+			key := k
+			objects = append(objects, s3types.ObjectIdentifier{Key: &key})
+		}
+		out, err := client.DeleteObjects(ctx, &s3.DeleteObjectsInput{
+			Bucket: &bucket,
+			Delete: &s3types.Delete{Objects: objects},
+		})
+		if err != nil {
+			return res, err
+		}
+		res.Deleted += len(out.Deleted)
+		for _, e := range out.Errors {
+			res.Errors = append(res.Errors, FailedKey{Key: deref(e.Key), Err: deref(e.Message)})
+		}
+	}
+	return res, nil
+}
+
+// CopyObject copies within or across buckets.
+func (s *Service) CopyObject(connName, srcBucket, srcKey, dstBucket, dstKey string) error {
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return err
+	}
+	source := fmt.Sprintf("%s/%s", srcBucket, srcKey)
+	_, err = client.CopyObject(ctx, &s3.CopyObjectInput{
+		Bucket:     &dstBucket,
+		Key:        &dstKey,
+		CopySource: &source,
+	})
+	return err
+}
+
+// PickSavePath opens a native save dialog; returns "" when cancelled.
+func (s *Service) PickSavePath(defaultName string) (string, error) {
+	defer func() { _ = recover() }()
+	app := applicationGet()
+	if app == nil {
+		return "", fmt.Errorf("application not ready")
+	}
+	d := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{Filename: defaultName})
+	return d.PromptForSingleSelection()
+}
+
+// PickUploadFiles opens a native multi-file open dialog; returns nil when cancelled.
+func (s *Service) PickUploadFiles() ([]string, error) {
+	defer func() { _ = recover() }()
+	app := applicationGet()
+	if app == nil {
+		return nil, fmt.Errorf("application not ready")
+	}
+	d := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                   "Select files to upload",
+		CanChooseFiles:          true,
+		CanChooseDirectories:    false,
+		AllowsMultipleSelection: true,
+	})
+	return d.PromptForMultipleSelection()
+}
+
+func strPtrIfSet(s string) *string {
+	if s == "" {
+		return nil
+	}
+	return &s
+}
+
+func strPtr(s string) *string { return &s }
+
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func errMsg(err error) string {
+	if err != nil {
+		return err.Error()
+	}
+	return ""
+}

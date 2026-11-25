@@ -1,0 +1,81 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  go:
+    name: Go
+    runs-on: ubuntu-latest
+    services:
+      # The S3 and DynamoDB integration tests skip themselves when :4566 is closed.
+      localstack:
+        image: localstack/localstack:4.14.0
+        ports:
+          - 4566:4566
+        env:
+          SERVICES: s3,dynamodb
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: "1.26"
+      - name: Vet
+        run: go vet ./...
+      - name: Lint
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.15.0
+          args: ./internal/...
+      - name: Wait for LocalStack
+        run: |
+          until curl -fsS http://localhost:4566/_localstack/health | jq -e '.services.s3 == "available" and .services.dynamodb == "available"' >/dev/null; do
+            sleep 2
+          done
+      - name: Test
+        run: go test -race -count=1 ./internal/...
+
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+        working-directory: frontend
+      - name: Type-check and build
+        run: npm run build
+        working-directory: frontend
+
+  release-scripts:
+    name: Release scripts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "22"
+      - name: Syntax-check shell scripts
+        run: bash -n scripts/release/*.sh
+      - name: Versions agree with CHANGELOG
+        run: node scripts/release/version.mjs --check
+      - name: Release notes render
+        run: node scripts/release/changelog.mjs "$(node scripts/release/version.mjs --check)" > /dev/null
+      - name: Release plan (build only)
+        run: node scripts/release/plan.mjs
+        env:
+          GITHUB_OUTPUT: /tmp/plan-output

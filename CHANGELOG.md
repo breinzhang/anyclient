@@ -1,0 +1,40 @@
+# Changelog
+
+All notable changes to this project are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0] - 2026-11-25
+
+First public release.
+
+### Added
+
+- **Per-service connections**: DynamoDB, S3 and Redis each keep their own
+  connection list and active selection, so LocalStack, DynamoDB Local, MinIO,
+  a local Redis and real AWS can coexist. Custom endpoints, path-style
+  addressing and session tokens are supported. Connection tests use native
+  probes (ListTables / ListBuckets / PING), so endpoints without STS work too.
+- **DynamoDB**: list, describe, create and delete tables (hash/range keys,
+  GSIs); paginated Scan and Query (sort-key conditions, GSI selection); get,
+  put, update and delete single items; an item editor that switches between
+  JSON, DynamoDB JSON and a form without losing data; batch import from JSON
+  Lines with per-line error reporting, batch delete, batch get by primary key,
+  and automatic retries for unprocessed items with live progress.
+- **S3**: list, create and delete buckets (non-empty buckets are protected);
+  prefix navigation with pagination; uploads that switch to multipart above
+  5 MB; downloads through the native save dialog; delete, batch delete and
+  cross-bucket copy; live upload and download progress.
+- **Redis** (standalone and cluster): browse keys with SCAN and glob patterns,
+  showing type and TTL; batch delete, rename, set and remove TTL; view and edit
+  string, hash, list, set, zset and stream values; server overview with mode,
+  version, memory and key count.
+- Dark and light themes.
+- Installers for macOS (DMG), Windows (NSIS) and Linux (deb/rpm), an npm
+  launcher with per-platform packages, and a Homebrew cask.
+
+[Unreleased]: https://github.com/breinzhang/awstool/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/breinzhang/awstool/releases/tag/v0.1.0

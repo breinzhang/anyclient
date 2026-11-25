@@ -1,0 +1,47 @@
+{
+  "name": "__SCOPE__/localdevtool",
+  "version": "__VERSION__",
+  "description": "Cross-platform desktop GUI for S3, DynamoDB and Redis: AWS, LocalStack, DynamoDB Local, MinIO or any compatible endpoint",
+  "license": "Apache-2.0",
+  "author": "brein",
+  "homepage": "__REPOSITORY_URL__#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+__REPOSITORY_URL__.git"
+  },
+  "bugs": {
+    "url": "__REPOSITORY_URL__/issues"
+  },
+  "keywords": [
+    "s3",
+    "dynamodb",
+    "redis",
+    "localstack",
+    "minio",
+    "aws",
+    "desktop",
+    "gui",
+    "wails"
+  ],
+  "bin": {
+    "localdevtool": "./bin/localdevtool.js"
+  },
+  "files": [
+    "bin"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "__SCOPE__/localdevtool-darwin-arm64": "__VERSION__",
+    "__SCOPE__/localdevtool-darwin-x64": "__VERSION__",
+    "__SCOPE__/localdevtool-linux-arm64": "__VERSION__",
+    "__SCOPE__/localdevtool-linux-x64": "__VERSION__",
+    "__SCOPE__/localdevtool-win32-arm64": "__VERSION__",
+    "__SCOPE__/localdevtool-win32-x64": "__VERSION__"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  }
+}

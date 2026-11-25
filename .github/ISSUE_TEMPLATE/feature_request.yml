@@ -1,0 +1,36 @@
+name: Feature request / 功能建议
+description: Suggest an improvement or a new capability. / 提出改进或新功能。
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What are you trying to do? / 你想解决什么问题？
+      description: Describe the goal rather than a particular solution. / 先描述目标，而不是具体的实现方式。
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What should it do? / 期望的做法
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you considered / 考虑过的替代做法
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area / 功能区域
+      options:
+        - DynamoDB
+        - S3
+        - Redis
+        - Connections / 连接管理
+        - Installation / 安装
+        - Documentation / 文档
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Anything else / 补充信息

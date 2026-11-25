@@ -1,0 +1,169 @@
+name: Release
+
+# Pushing a v* tag publishes LocalDevTool to GitHub Releases, npm and Homebrew.
+# A manual run only builds and attaches the distribution for inspection, unless
+# "Publish" is ticked. See docs/RELEASING.md for the one-time setup.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      publish:
+        description: "Publish to GitHub Releases, npm and Homebrew. Unticked: build only."
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  NODE_VERSION: "22"
+  WAILS_VERSION: "v3.1.0"
+  TASK_VERSION: "v3.54.0"
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      tag: ${{ steps.plan.outputs.tag }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - name: Resolve version and check the release configuration
+        id: plan
+        env:
+          PUBLISH: ${{ inputs.publish }}
+          NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+          HOMEBREW_TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+        run: node scripts/release/plan.mjs
+
+  build:
+    name: Build ${{ matrix.target }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { target: macos-arm64, os: macos, runner: macos-latest }
+          - { target: macos-x64, os: macos, runner: macos-latest }
+          - { target: linux-x64, os: linux, runner: ubuntu-latest }
+          - { target: linux-arm64, os: linux, runner: ubuntu-latest }
+          - { target: windows-x64, os: windows, runner: windows-latest }
+          - { target: windows-arm64, os: windows, runner: windows-latest }
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install the Wails CLI and Task
+        run: |
+          go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+          go install github.com/go-task/task/v3/cmd/task@${TASK_VERSION}
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+      # The Windows Server 2025 image no longer ships NSIS.
+      - name: Install NSIS
+        if: matrix.os == 'windows'
+        run: |
+          if ! command -v makensis >/dev/null; then
+            choco install nsis --yes --no-progress
+            echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+          fi
+      - name: Install frontend dependencies
+        working-directory: frontend
+        run: npm ci
+      - name: Build and package
+        run: scripts/release/build-target.sh ${{ matrix.target }}
+        env:
+          GIT_COMMITTER_NAME: ${{ github.repository_owner }}
+          GIT_COMMITTER_EMAIL: ${{ github.repository_owner }}@users.noreply.github.com
+      - name: Upload
+        uses: actions/upload-artifact@v7
+        with:
+          name: dist-${{ matrix.target }}
+          path: dist/${{ matrix.target }}/
+          if-no-files-found: error
+          retention-days: 14
+
+  assemble:
+    name: Assemble
+    needs: build
+    runs-on: ubuntu-latest
+    env:
+      NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Assemble the distribution
+        run: node scripts/release/assemble.mjs
+      - name: Check the npm tarballs (publishes nothing)
+        run: node scripts/release/publish-npm.mjs --dry-run
+      - name: Smoke-test the npm launcher
+        run: scripts/release/smoke-test.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: distribution
+          path: distribution/
+          retention-days: 14
+
+  publish:
+    name: Publish
+    needs: [plan, assemble]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      id-token: write # npm trusted publishing (OIDC): no npm token is stored
+    env:
+      GH_TOKEN: ${{ github.token }}
+      NPM_SCOPE: ${{ vars.NPM_SCOPE }}
+      HOMEBREW_TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY }}
+      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-tags: true
+      - uses: actions/setup-node@v7
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+      # Trusted publishing needs npm 11.5.1 or newer; Node 22 bundles an older one.
+      - name: Update npm
+        run: npm install -g npm@latest
+      - uses: actions/download-artifact@v8
+        with:
+          name: distribution
+      # Order matters: npm first because a version can never be published twice,
+      # then the public release the Homebrew cask downloads from.
+      - name: Create the draft GitHub release
+        run: scripts/release/release-github.sh draft "${{ needs.plan.outputs.tag }}"
+      - name: Publish npm packages
+        run: node scripts/release/publish-npm.mjs
+      - name: Publish the GitHub release
+        run: scripts/release/release-github.sh publish "${{ needs.plan.outputs.tag }}"
+      - name: Update the Homebrew tap
+        run: node scripts/release/cask.mjs push distribution/homebrew/localdevtool.rb

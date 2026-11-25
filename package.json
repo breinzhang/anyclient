@@ -1,0 +1,16 @@
+{
+  "name": "localdevtool",
+  "private": true,
+  "description": "Release tooling for LocalDevTool. It has no dependencies; the application itself is Go (main.go) and Vue (frontend/).",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "release:version": "node scripts/release/version.mjs",
+    "release:check": "node scripts/release/version.mjs --check",
+    "release:build": "scripts/release/build-target.sh",
+    "release:assemble": "node scripts/release/assemble.mjs",
+    "release:smoke-test": "scripts/release/smoke-test.sh"
+  }
+}

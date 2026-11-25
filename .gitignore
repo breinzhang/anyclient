@@ -1,0 +1,22 @@
+# Build output
+/bin/
+/dist/
+/packages/
+/frontend/dist/
+*.syso
+/build/darwin/Assets.car
+/build/linux/LocalDevTool.desktop
+/build/linux/appimage/build/
+/build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
+
+# Task / Wails / npm caches
+/.task/
+/.wails/
+/node_modules/
+/frontend/node_modules/
+
+# OS
+.DS_Store
+
+# Reference notes from other projects, kept locally only
+/docs/Mivark-*.md
