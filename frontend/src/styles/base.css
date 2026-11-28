@@ -1,0 +1,133 @@
+/* Reset, document defaults and the shared type scale. */
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font: var(--text-body);
+  font-family: var(--font-sans);
+  color: var(--text);
+  background: var(--bg);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  -webkit-text-size-adjust: 100%;
+  overflow: hidden;
+  /* App chrome is not selectable; inputs and data opt back in below. */
+  -webkit-user-select: none;
+  user-select: none;
+  /* The window uses the native title bar, so no drag regions are needed. */
+  --wails-draggable: no-drag;
+}
+
+#app {
+  height: 100%;
+}
+
+button,
+input,
+textarea {
+  font: inherit;
+  color: inherit;
+  margin: 0;
+}
+
+button {
+  cursor: pointer;
+  background: none;
+  border: 0;
+  padding: 0;
+  -webkit-tap-highlight-color: transparent;
+}
+
+button:disabled {
+  cursor: default;
+}
+
+h1,
+h2,
+h3,
+p,
+ul,
+ol {
+  margin: 0;
+  padding: 0;
+}
+
+ul,
+ol {
+  list-style: none;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+/* Type scale: title 18/600, lead 16/400, body 14/400–500. */
+.t-title {
+  font: var(--text-title);
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.t-lead {
+  font: var(--text-lead);
+}
+
+.t-medium {
+  font-weight: 500;
+}
+
+.t-2 {
+  color: var(--text-2);
+}
+
+.mono {
+  font-family: var(--font-mono);
+  font-size: 14px;
+}
+
+/* Editable and copyable text is selectable despite the app-wide lock. */
+input,
+textarea,
+[selectable] {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+/* Keyboard focus only — pointer interaction never draws a ring. */
+:focus {
+  outline: none;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+::placeholder {
+  color: var(--text-2);
+  opacity: 1;
+}
+
+/* Intent-revealed controls: hidden until the owning row is hovered or focused. */
+.reveal {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.reveal-host:hover .reveal,
+.reveal-host:focus-within .reveal,
+.reveal.is-visible {
+  opacity: 1;
+  pointer-events: auto;
+}

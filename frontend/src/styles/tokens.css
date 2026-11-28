@@ -1,0 +1,119 @@
+/*
+ * Design tokens. Every colour, size, radius and duration used by a component
+ * comes from here — light values on :root, dark values on html.dark.
+ *
+ * Palette rule: ~90% neutral, one accent for primary actions and key data.
+ * Spacing is always a multiple of 4px. Radii stay inside 8–40px and grow with
+ * the size of the surface (control → menu → dialog → large modal).
+ */
+:root {
+  color-scheme: light;
+
+  /* Surfaces */
+  --bg: #ffffff;
+  --bg-sidebar: #f5f5f7;
+  --bg-fill: #f5f5f7;
+  --bg-canvas: #f5f5f7;
+  --bg-hover: rgba(0, 0, 0, 0.05);
+  --bg-active: rgba(0, 0, 0, 0.09);
+  /* Opaque twins for surfaces that must hide what scrolls beneath them. */
+  --row-hover: #f5f5f7;
+  --row-active: #e8e8ea;
+  --bg-field: #ffffff;
+  --bg-menu: #ffffff;
+  --bg-overlay: rgba(0, 0, 0, 0.32);
+
+  /* Text */
+  --text: #181818;
+  --text-2: #6a6a6a;
+
+  /* Lines */
+  --border: #d2d2d7;
+  --hairline: rgba(0, 0, 0, 0.08);
+
+  /* Elevation — one soft shadow for everything that floats */
+  --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 12px 40px rgba(0, 0, 0, 0.12);
+  --shadow-modal: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 24px 80px rgba(0, 0, 0, 0.18);
+
+  /* Accent */
+  --accent: #2e6bcb;
+  --accent-hover: #3b78d8;
+  --accent-active: #255cb4;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(46, 107, 203, 0.16);
+
+  /* Type */
+  --font-sans: "Geist", -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue",
+    "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --text-title: 600 18px / 24px var(--font-sans);
+  --text-lead: 400 16px / 24px var(--font-sans);
+  --text-body: 400 14px / 20px var(--font-sans);
+
+  /* Spacing — 4px grid */
+  --s1: 4px;
+  --s2: 8px;
+  --s3: 12px;
+  --s4: 16px;
+  --s5: 20px;
+  --s6: 24px;
+  --s8: 32px;
+  --s10: 40px;
+  --s12: 48px;
+  --s16: 64px;
+
+  /* Control metrics */
+  --control-h: 40px;
+  --control-h-sm: 32px;
+  --control-h-lg: 48px;
+  --control-px: 20px;
+  --control-px-sm: 12px;
+  --row-h: 44px;
+  --icon-frame: 24px;
+  --icon-size: 18px;
+
+  /* Radius */
+  --r-sm: 8px;
+  --r-md: 12px;
+  --r-lg: 16px;
+  --r-xl: 24px;
+  --r-2xl: 32px;
+  --r-3xl: 40px;
+
+  /* Motion */
+  --ease: cubic-bezier(0.2, 0, 0, 1);
+  --dur-fast: 120ms;
+  --dur: 180ms;
+  --dur-slow: 260ms;
+}
+
+html.dark {
+  color-scheme: dark;
+
+  --bg: #0d0d0e;
+  --bg-sidebar: #18181a;
+  --bg-fill: #1e1e21;
+  --bg-canvas: #121214;
+  --bg-hover: rgba(255, 255, 255, 0.06);
+  --bg-active: rgba(255, 255, 255, 0.11);
+  --row-hover: #1c1c1e;
+  --row-active: #27272a;
+  --bg-field: #0d0d0e;
+  --bg-menu: #202024;
+  --bg-overlay: rgba(0, 0, 0, 0.56);
+
+  --text: #f5f5f7;
+  --text-2: #a1a1a6;
+
+  --border: #3b3b41;
+  --hairline: rgba(255, 255, 255, 0.1);
+
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 40px rgba(0, 0, 0, 0.5);
+  --shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 80px rgba(0, 0, 0, 0.6);
+
+  --accent: #3f7fe0;
+  --accent-hover: #5b91e6;
+  --accent-active: #346cc2;
+  --accent-ink: #ffffff;
+  --accent-soft: rgba(63, 127, 224, 0.32);
+}

@@ -1,0 +1,24 @@
+/*
+ * Geist Sans + Geist Mono, bundled with the app so the UI never reaches the network.
+ * Both files are variable fonts (wght 100–900), so every weight on the type scale
+ * renders from a single file. Licence: SIL OFL 1.1 — see assets/fonts/OFL.txt.
+ *
+ * Source: npm `geist` 1.9.2 (Vercel), dist/fonts/geist-{sans,mono}/*-Variable.woff2.
+ * CJK text has no Geist glyphs and falls through to the system font named in --font-sans.
+ */
+@font-face {
+  font-family: "Geist";
+  src: url("../assets/fonts/Geist-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  /* Local file: block beats a flash of the fallback face while it decodes. */
+  font-display: block;
+}
+
+@font-face {
+  font-family: "Geist Mono";
+  src: url("../assets/fonts/GeistMono-Variable.woff2") format("woff2");
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: block;
+}

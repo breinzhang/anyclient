@@ -1,0 +1,81 @@
+/* Shared control surface: inputs, selects and textareas all draw as .field. */
+.field {
+  display: block;
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--control-px);
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-field);
+  color: var(--text);
+  font-size: 14px;
+  line-height: 20px;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.field:hover:not(:disabled):not(:focus) {
+  border-color: color-mix(in srgb, var(--text) 36%, transparent);
+}
+
+.field:focus,
+.field.is-focused {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* The accent border + ring is the focus indicator; skip the generic outline. */
+.field:focus-visible {
+  outline: none;
+}
+
+.field:disabled {
+  opacity: 0.48;
+}
+
+.field::placeholder {
+  color: var(--text-2);
+}
+
+textarea.field {
+  height: auto;
+  min-height: var(--control-h);
+  padding: var(--s3) var(--control-px);
+  line-height: 24px;
+  resize: none;
+}
+
+.field--sm {
+  height: var(--control-h-sm);
+  padding: 0 var(--control-px-sm);
+  border-radius: var(--r-sm);
+}
+
+/* Borderless until hovered or focused — for values edited in place. */
+.field--bare,
+.field--bare:hover:not(:disabled):not(:focus) {
+  border-color: transparent;
+  background: transparent;
+}
+
+.field--bare:hover:not(:disabled):not(:focus) {
+  background: var(--bg-hover);
+}
+
+.field--bare:focus {
+  background: var(--bg-field);
+}
+
+/* Edge-to-edge editable area (the value pane of the Redis view). */
+.field--area,
+.field--area:hover:not(:disabled):not(:focus) {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+}
+
+.field--area:focus {
+  box-shadow: none;
+}

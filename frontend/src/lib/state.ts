@@ -1,9 +1,11 @@
-import { ref } from "vue";
+import { reactive, ref } from "vue";
 import * as ProfileSvc from "../../bindings/github.com/brein/awstool/internal/profile/service";
 import type {
   AWSConn,
   RedisConn,
 } from "../../bindings/github.com/brein/awstool/internal/profile/models";
+
+export type ServiceKey = "dynamodb" | "s3" | "redis";
 
 // Per-service connection lists + active selection. Each service keeps its own
 // connections (own endpoint), so DynamoDB Local / LocalStack / MinIO / Redis
@@ -53,14 +55,33 @@ export async function activateRedisConn(name: string): Promise<void> {
   await refreshConns();
 }
 
+export function activateConn(service: ServiceKey, name: string): Promise<void> {
+  if (service === "s3") return activateS3Conn(name);
+  if (service === "redis") return activateRedisConn(name);
+  return activateDDBConn(name);
+}
+
 export function errMsg(e: unknown): string {
   if (e == null) return "未知错误";
   if (typeof e === "string") return e;
-  if (e instanceof Error) return `${e.name}: ${e.message}`;
+  // Wails rejects with a RuntimeError whose message is already the full story.
+  if (e instanceof Error) return e.name === "RuntimeError" ? e.message : `${e.name}: ${e.message}`;
   // Wails serialises Go errors as strings inside the rejected promise.
   try {
     return JSON.stringify(e);
   } catch {
     return String(e);
   }
+}
+
+// The connection manager is one dialog shared by every view; whoever asks for
+// it names the service to open on.
+export const connModal = reactive<{ open: boolean; service: ServiceKey }>({
+  open: false,
+  service: "dynamodb",
+});
+
+export function openConnModal(service: ServiceKey) {
+  connModal.service = service;
+  connModal.open = true;
 }

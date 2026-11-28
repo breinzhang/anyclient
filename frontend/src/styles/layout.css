@@ -1,0 +1,255 @@
+/* Shell and the shared three-column view scaffold (rail · list · detail). */
+
+.app {
+  display: flex;
+  height: 100%;
+  background: var(--bg);
+}
+
+.app__main {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+/* --- rail ------------------------------------------------------------------ */
+
+.rail {
+  display: flex;
+  flex-direction: column;
+  flex: none;
+  width: 200px;
+  padding: var(--s5) var(--s3);
+  background: var(--bg-sidebar);
+}
+
+.rail__nav {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+}
+
+.rail__item {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  width: 100%;
+  height: var(--control-h);
+  padding: 0 var(--s3);
+  border-radius: var(--r-md);
+  font-size: 14px;
+  font-weight: 400;
+  color: var(--text-2);
+  text-align: left;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
+}
+
+.rail__item:hover {
+  background: var(--bg-hover);
+  color: var(--text);
+}
+
+.rail__item.is-active {
+  background: var(--bg-active);
+  color: var(--text);
+  font-weight: 500;
+}
+
+.rail__foot {
+  margin-top: auto;
+  padding-left: var(--s1);
+}
+
+/* --- view scaffold --------------------------------------------------------- */
+
+/* A view without a connection is a single centred statement. */
+.view--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+}
+
+.view {
+  display: grid;
+  grid-template-columns: 320px minmax(0, 1fr);
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.view__list {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--s6) 0 var(--s6) var(--s5);
+}
+
+.view__detail {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: var(--s6) var(--s8) var(--s6) var(--s12);
+}
+
+.list-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  flex: none;
+  height: var(--control-h);
+  padding: 0 var(--s4);
+  margin-bottom: var(--s4);
+}
+
+/* Head controls that only matter once the list is the region of interest. */
+.view__list:hover .list-head .reveal,
+.view__list:focus-within .list-head .reveal {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.list-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 var(--s4);
+}
+
+.list-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  height: var(--row-h);
+  padding: 0 var(--s3);
+  border-radius: var(--r-md);
+  color: var(--text);
+  cursor: default;
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.list-row:hover {
+  background: var(--bg-hover);
+}
+
+.list-row.is-active {
+  background: var(--bg-active);
+}
+
+.list-row.is-active .list-row__label {
+  font-weight: 500;
+}
+
+.list-row__label {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* The tail swaps quiet metadata for the row's actions on hover. */
+.row-tail {
+  display: grid;
+  justify-items: end;
+  align-items: center;
+  flex: none;
+}
+
+.row-tail > * {
+  grid-area: 1 / 1;
+}
+
+.row-tail__meta {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  color: var(--text-2);
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.reveal-host:hover .row-tail__meta,
+.reveal-host:focus-within .row-tail__meta {
+  opacity: 0;
+}
+
+.row-tail .reveal {
+  display: inline-flex;
+}
+
+.detail-head {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex: none;
+  min-height: var(--control-h);
+  margin-bottom: var(--s4);
+}
+
+.detail-head__title {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.detail-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 0;
+}
+
+.pager {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s2);
+  flex: none;
+  padding-top: var(--s4);
+}
+
+/* --- misc ------------------------------------------------------------------ */
+
+/* Inline key/value pair rows (hash fields, zset members). */
+.kv-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+}
+
+.kv-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+}
+
+.kv-row .field--bare {
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.error-line {
+  display: flex;
+  align-items: flex-start;
+  gap: var(--s2);
+  margin-right: auto;
+  min-width: 0;
+  font-size: 14px;
+  line-height: 20px;
+  font-weight: 500;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.error-line .app-icon {
+  margin-top: calc(-1 * var(--s1));
+}

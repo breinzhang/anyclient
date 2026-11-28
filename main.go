@@ -62,7 +62,9 @@ func main() {
 		Title:            "LocalDevTool",
 		Width:            1280,
 		Height:           820,
-		BackgroundColour: application.NewRGB(24, 26, 32),
+		// The UI is light by default; paint the same colour before the webview
+		// has its first frame so the window does not flash dark on launch.
+		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 	})
 

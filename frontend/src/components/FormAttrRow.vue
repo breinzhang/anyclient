@@ -1,13 +1,11 @@
 <script setup lang="ts">
 import { computed, ref } from "vue";
-import {
-  NButton,
-  NDynamicTags,
-  NInput,
-  NSelect,
-  NSwitch,
-  NTag,
-} from "naive-ui";
+import AppInput from "./ui/AppInput.vue";
+import AppSelect, { type SelectOption } from "./ui/AppSelect.vue";
+import AppSwitch from "./ui/AppSwitch.vue";
+import AppTagInput from "./ui/AppTagInput.vue";
+import AppIconButton from "./ui/AppIconButton.vue";
+import AppButton from "./ui/AppButton.vue";
 import type { FormAttr } from "../../bindings/github.com/brein/awstool/internal/itemedit/models";
 
 const props = withDefaults(
@@ -18,33 +16,36 @@ const props = withDefaults(
     /** false when the row is a list element (no name field) */
     showName?: boolean;
     level?: number;
+    readonly?: boolean;
   }>(),
-  { showName: true, level: 0 }
+  { showName: true, level: 0, readonly: false }
 );
 
 const emit = defineEmits<{ (e: "remove"): void }>();
 
-const typeOptions = [
-  { label: "S (String)", value: "S" },
-  { label: "N (Number)", value: "N" },
-  { label: "B (Binary, base64)", value: "B" },
-  { label: "BOOL", value: "BOOL" },
-  { label: "NULL", value: "NULL" },
-  { label: "L (List)", value: "L" },
-  { label: "M (Map)", value: "M" },
-  { label: "SS (String Set)", value: "SS" },
-  { label: "NS (Number Set)", value: "NS" },
-  { label: "BS (Binary Set)", value: "BS" },
+const typeOptions: SelectOption[] = [
+  { label: "String (S)", value: "S" },
+  { label: "Number (N)", value: "N" },
+  { label: "Binary (B)", value: "B" },
+  { label: "Boolean (BOOL)", value: "BOOL" },
+  { label: "Null (NULL)", value: "NULL" },
+  { label: "List (L)", value: "L" },
+  { label: "Map (M)", value: "M" },
+  { label: "String Set (SS)", value: "SS" },
+  { label: "Number Set (NS)", value: "NS" },
+  { label: "Binary Set (BS)", value: "BS" },
 ];
 
+// Key attributes are part of the item's identity: locked, and marked with the
+// accent dot rather than a HASH / RANGE badge.
 const isKey = computed(() => {
-  if (props.hashKey && props.attr.name === props.hashKey) return "HASH";
-  if (props.rangeKey && props.attr.name === props.rangeKey) return "RANGE";
+  if (props.hashKey && props.attr.name === props.hashKey) return "hash";
+  if (props.rangeKey && props.attr.name === props.rangeKey) return "range";
   return null;
 });
 
-// Smart suggestion: a List whose elements are all the same primitive type can
-// be losslessly represented as a Set (SS/NS/BS). Offer a one-click conversion.
+// A List whose elements all share one primitive type converts losslessly to a
+// Set (SS/NS/BS); offer that as a one-click action while it applies.
 const setSuggestion = computed(() => {
   if (props.attr.type !== "L") return null;
   const kids = props.attr.children ?? [];
@@ -60,9 +61,7 @@ function convertToSet() {
   if (!target) return;
   const kids = props.attr.children ?? [];
   props.attr.type = target;
-  props.attr.value = kids.map((c) =>
-    typeof c.value === "string" ? c.value : String(c.value)
-  );
+  props.attr.value = kids.map((c) => (typeof c.value === "string" ? c.value : String(c.value)));
   props.attr.children = undefined;
 }
 
@@ -111,24 +110,26 @@ function onFileChosen(e: Event) {
   const reader = new FileReader();
   reader.onload = () => {
     const result = String(reader.result ?? "");
-    const b64 = result.includes(",") ? result.slice(result.indexOf(",") + 1) : result;
-    props.attr.value = b64;
+    props.attr.value = result.includes(",") ? result.slice(result.indexOf(",") + 1) : result;
   };
   reader.readAsDataURL(file);
   input.value = "";
 }
 
-const b64Preview = computed(() => {
-  if (props.attr.type !== "B") return null;
+const b64Size = computed(() => {
+  if (props.attr.type !== "B") return "";
   const s = typeof props.attr.value === "string" ? props.attr.value : "";
-  if (!s) return null;
+  if (!s) return "";
   const bytes = Math.floor((s.length * 3) / 4);
   return bytes < 1024 ? `${bytes} B` : `${(bytes / 1024).toFixed(1)} KB`;
 });
 
+const isSet = computed(() => ["SS", "NS", "BS"].includes(props.attr.type));
+const isContainer = computed(() => props.attr.type === "L" || props.attr.type === "M");
+const isList = computed(() => props.attr.type === "L");
+
 function addChild() {
-  if (props.attr.type === "M") props.attr.children?.push(blankChild());
-  else props.attr.children?.push(blankChild(""));
+  props.attr.children?.push(blankChild());
 }
 
 function removeChild(i: number) {
@@ -137,95 +138,77 @@ function removeChild(i: number) {
 </script>
 
 <template>
-  <div class="attr-row" :class="{ nested: level > 0 }">
-    <div class="attr-line">
-      <template v-if="showName">
-        <NInput
-          v-model:value="attr.name"
-          size="small"
-          placeholder="属性名"
-          class="name-input"
-          :disabled="isKey !== null"
-        />
-        <NTag v-if="isKey" size="small" type="warning" :bordered="false">
-          {{ isKey }}
-        </NTag>
-      </template>
-      <NTag v-else size="small" :bordered="false">#</NTag>
-      <NSelect
-        :value="attr.type"
-        size="small"
-        :options="typeOptions"
-        class="type-select"
-        @update:value="onTypeChange"
+  <div class="attr" :class="{ 'is-nested': level > 0 }">
+    <div class="attr__line reveal-host">
+      <span v-if="isKey" class="attr__key" :title="isKey === 'hash' ? '分区键' : '排序键'" />
+      <AppInput
+        v-if="showName"
+        v-model="attr.name"
+        bare
+        mono
+        class="attr__name"
+        placeholder="属性名"
+        :disabled="isKey !== null || readonly"
+        :aria-label="isKey === 'hash' ? '分区键' : isKey === 'range' ? '排序键' : '属性名'"
       />
-      <template v-if="attr.type === 'S' || attr.type === 'N'">
-        <NInput
-          v-model:value="attr.value as string"
-          size="small"
-          class="value-input"
-          :placeholder="attr.type === 'N' ? '数字' : '文本'"
-        />
-      </template>
+      <AppSelect
+        :model-value="attr.type"
+        :options="typeOptions"
+        class="attr__type"
+        label="属性类型"
+        bare
+        :disabled="readonly"
+        @update:model-value="onTypeChange"
+      />
+
+      <AppInput
+        v-if="attr.type === 'S' || attr.type === 'N'"
+        v-model="attr.value as string"
+        bare
+        class="grow"
+        :mono="attr.type === 'N'"
+        :placeholder="attr.type === 'N' ? '0' : '文本'"
+        :disabled="readonly"
+        aria-label="属性值"
+      />
       <template v-else-if="attr.type === 'B'">
-        <NInput
-          v-model:value="attr.value as string"
-          size="small"
-          class="value-input"
-          placeholder="base64"
-        />
-        <NButton size="tiny" @click="pickFile">选择文件</NButton>
-        <span v-if="b64Preview" class="b64-info">{{ b64Preview }}</span>
-        <input
-          ref="fileInput"
-          type="file"
-          style="display: none"
-          @change="onFileChosen"
-        />
+        <AppInput v-model="attr.value as string" bare mono class="grow" placeholder="base64" :disabled="readonly" aria-label="属性值" />
+        <span v-if="b64Size" class="attr__size t-2">{{ b64Size }}</span>
+        <AppButton v-if="!readonly" size="sm" @click="pickFile">选择文件</AppButton>
+        <input ref="fileInput" type="file" hidden @change="onFileChosen" />
       </template>
-      <template v-else-if="attr.type === 'BOOL'">
-        <NSwitch v-model:value="attr.value as boolean" size="small" />
+      <AppSwitch v-else-if="attr.type === 'BOOL'" v-model="attr.value as boolean" label="布尔值" :disabled="readonly" />
+      <span v-else-if="attr.type === 'NULL'" class="attr__null t-2 mono">NULL</span>
+      <AppTagInput
+        v-else-if="isSet"
+        v-model="attr.value as string[]"
+        class="grow"
+        :placeholder="attr.type === 'SS' ? '输入后回车' : '0'"
+        mono
+        label="集合成员"
+        :disabled="readonly"
+      />
+      <template v-else-if="isContainer">
+        <AppButton v-if="setSuggestion && !readonly" size="sm" variant="ghost" @click="convertToSet">
+          转为 {{ setSuggestion }}
+        </AppButton>
+        <AppButton v-if="!readonly" size="sm" variant="ghost" icon="plus" @click="addChild">
+          {{ isList ? "元素" : "属性" }}
+        </AppButton>
       </template>
-      <template v-else-if="attr.type === 'NULL'">
-        <span class="null-hint">无值</span>
-      </template>
-      <template v-else-if="attr.type === 'SS' || attr.type === 'NS' || attr.type === 'BS'">
-        <NDynamicTags
-          :value="(attr.value as string[]) ?? []"
-          size="small"
-          class="value-input"
-          @update:value="(v: string[]) => (attr.value = v)"
-        />
-      </template>
-      <template v-else-if="attr.type === 'L' || attr.type === 'M'">
-        <span class="null-hint">{{ attr.type === "L" ? "列表元素 ↓" : "Map 属性 ↓" }}</span>
-        <NTag
-          v-if="setSuggestion"
-          size="small"
-          type="info"
-          :bordered="false"
-          class="suggestion"
-          @click="convertToSet"
-        >
-          建议转 {{ setSuggestion }} ⟶
-        </NTag>
-        <NButton size="tiny" @click="addChild">
-          + {{ attr.type === "L" ? "元素" : "属性" }}
-        </NButton>
-      </template>
-      <NButton
-        v-if="level > 0 || showName"
-        size="tiny"
-        type="error"
-        quaternary
-        :disabled="isKey !== null"
-        :title="isKey ? '主键属性不可删除' : undefined"
+
+      <!-- Key attributes are part of the item's identity and cannot be removed. -->
+      <AppIconButton
+        v-if="(level > 0 || showName) && !readonly && isKey === null"
+        icon="x"
+        label="删除属性"
+        size="sm"
+        class="reveal"
         @click="emit('remove')"
-      >
-        删除
-      </NButton>
+      />
     </div>
-    <div v-if="(attr.type === 'L' || attr.type === 'M') && attr.children" class="children">
+
+    <div v-if="isContainer && attr.children" class="attr__children">
       <FormAttrRow
         v-for="(child, i) in attr.children"
         :key="i"
@@ -234,54 +217,66 @@ function removeChild(i: number) {
         :range-key="attr.type === 'M' ? rangeKey : ''"
         :show-name="attr.type === 'M'"
         :level="level + 1"
+        :readonly="readonly"
         @remove="removeChild(i)"
       />
-      <div v-if="attr.children.length === 0" class="empty-hint">空 {{ attr.type }}</div>
+      <div v-if="attr.children.length === 0" class="attr__empty t-2 mono">[]</div>
     </div>
   </div>
 </template>
 
 <style scoped>
-.attr-row {
-  margin-bottom: 6px;
+.attr {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
 }
-.attr-line {
+
+.attr__line {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: var(--s2);
+  min-height: var(--control-h);
 }
-.nested {
-  border-left: 2px solid rgba(128, 128, 128, 0.35);
-  padding-left: 8px;
+
+/* Nesting is expressed by indentation alone — no rules or boxes. */
+.attr__children {
+  padding-left: var(--s8);
 }
-.name-input {
-  width: 160px;
+
+.attr__key {
+  width: var(--s2);
+  height: var(--s2);
+  margin-left: var(--s3);
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
 }
-.type-select {
-  width: 140px;
+
+.attr__line:not(:has(.attr__key)) > .attr__name {
+  margin-left: var(--s5);
 }
-.value-input {
+
+.attr__name {
+  width: 200px;
+  flex: none;
+}
+
+.attr__type {
+  width: 176px;
+  flex: none;
+}
+
+.grow {
   flex: 1;
+  min-width: 0;
 }
-.null-hint {
-  flex: 1;
-  color: var(--muted);
-  font-size: 12px;
-}
-.suggestion {
-  cursor: pointer;
-}
-.b64-info {
-  color: var(--faint);
-  font-size: 11px;
+
+.attr__size {
   white-space: nowrap;
 }
-.children {
-  margin: 4px 0 4px 12px;
-}
-.empty-hint {
-  color: var(--faint);
-  font-size: 12px;
-  padding: 2px 0;
+
+.attr__null {
+  padding-left: var(--s2);
 }
 </style>

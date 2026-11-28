@@ -90,17 +90,3 @@ export function itemColumns(
   const rest = names.filter((k) => !head.includes(k));
   return [...head, ...rest];
 }
-
-/** Human readable byte size. */
-export function humanSize(n: number): string {
-  if (n < 1024) return `${n} B`;
-  if (n < 1024 * 1024) return `${(n / 1024).toFixed(1)} KB`;
-  if (n < 1024 * 1024 * 1024) return `${(n / 1024 / 1024).toFixed(1)} MB`;
-  return `${(n / 1024 / 1024 / 1024).toFixed(2)} GB`;
-}
-
-/** Human readable timestamp (unix ms). */
-export function humanTime(ms: number): string {
-  if (!ms) return "-";
-  return new Date(ms).toLocaleString();
-}

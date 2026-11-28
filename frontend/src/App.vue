@@ -1,101 +1,87 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from "vue";
-import {
-  NButton,
-  NConfigProvider,
-  NDialogProvider,
-  NLayout,
-  NLayoutContent,
-  NLayoutHeader,
-  NLayoutSider,
-  NMenu,
-  NMessageProvider,
-  darkTheme,
-  type GlobalThemeOverrides,
-} from "naive-ui";
+import { onMounted, ref } from "vue";
+import AppIcon from "./components/ui/AppIcon.vue";
+import AppIconButton from "./components/ui/AppIconButton.vue";
+import AppMenu from "./components/ui/AppMenu.vue";
+import FeedbackHost from "./components/ui/FeedbackHost.vue";
+import ConnectionModal from "./components/ConnectionModal.vue";
 import DynamoDBView from "./components/DynamoDBView.vue";
 import S3View from "./components/S3View.vue";
 import RedisView from "./components/RedisView.vue";
-import { refreshConns } from "./lib/state";
+import { useAnchoredMenu, type MenuItem } from "./lib/menu";
+import { refreshConns, openConnModal, type ServiceKey } from "./lib/state";
+import { setTheme, theme } from "./lib/theme";
+import type { IconName } from "./components/ui/icons";
 
-type ViewKey = "ddb" | "s3" | "redis";
-const currentView = ref<ViewKey>("ddb");
+type ViewKey = ServiceKey;
 
-const menuOptions = [
-  { label: "DynamoDB", key: "ddb" },
-  { label: "S3", key: "s3" },
-  { label: "Redis", key: "redis" },
+const SERVICES: ReadonlyArray<{ key: ViewKey; label: string; icon: IconName }> = [
+  { key: "dynamodb", label: "DynamoDB", icon: "database" },
+  { key: "s3", label: "S3", icon: "bucket" },
+  { key: "redis", label: "Redis", icon: "bolt" },
 ];
 
-type Theme = "dark" | "light";
-const theme = ref<Theme>(
-  (localStorage.getItem("localdevtool-theme") as Theme ?? localStorage.getItem("awstool-theme")) as Theme || "dark"
-);
+const view = ref<ViewKey>("dynamodb");
 
-watch(
-  theme,
-  (t) => {
-    document.documentElement.classList.toggle("dark", t === "dark");
-    localStorage.setItem("localdevtool-theme", t);
+// App menu (bottom of the rail): appearance and connections are settings that
+// matter rarely, so they live one level down instead of on the surface.
+const appMenu = useAnchoredMenu();
+const appItems = (): MenuItem[] => [
+  {
+    label: "外观",
+    checked: false,
+    children: [
+      { label: "浅色", checked: theme.value === "light", onSelect: () => setTheme("light") },
+      { label: "深色", checked: theme.value === "dark", onSelect: () => setTheme("dark") },
+    ],
   },
-  { immediate: true }
-);
-
-const naiveTheme = computed(() => (theme.value === "dark" ? darkTheme : null));
-const themeOverrides: GlobalThemeOverrides = {
-  common: {
-    primaryColor: "#4f8ef7",
-    primaryColorHover: "#69a1f8",
-    primaryColorPressed: "#3d7ae4",
-    primaryColorSuppl: "#4f8ef7",
-    borderRadius: "6px",
-    borderRadiusSmall: "4px",
+  {
+    label: "连接",
+    checked: false,
+    children: SERVICES.map((s) => ({
+      label: s.label,
+      onSelect: () => openConnModal(s.key),
+    })),
   },
-  Button: {
-    // quieter secondary buttons in both themes
-    fontWeight: "400",
-  },
-};
-
-function toggleTheme() {
-  theme.value = theme.value === "dark" ? "light" : "dark";
-}
+];
 
 onMounted(refreshConns);
 </script>
 
 <template>
-  <NConfigProvider :theme="naiveTheme" :theme-overrides="themeOverrides">
-    <NMessageProvider placement="top">
-      <NDialogProvider>
-        <NLayout style="height: 100vh; background: var(--bg)">
-          <NLayoutHeader bordered style="height: 44px; display: flex; align-items: center; padding: 0 16px; gap: 10px; background: var(--bg-header)">
-            <img src="/favicon.svg" alt="" style="width: 22px; height: 22px; border-radius: 6px" />
-            <strong>LocalDevTool</strong>
-            <div style="flex: 1" />
-            <NButton quaternary circle size="small" :title="theme === 'dark' ? '切换到浅色模式' : '切换到深色模式'" @click="toggleTheme">
-              {{ theme === "dark" ? "☀️" : "🌙" }}
-            </NButton>
-          </NLayoutHeader>
-          <NLayout has-sider style="height: calc(100vh - 44px); background: var(--bg)">
-            <NLayoutSider bordered :width="180" content-style="padding: 8px" style="background: var(--bg-sider)">
-              <NMenu
-                :value="currentView"
-                :options="menuOptions"
-                :collapsed-width="0"
-                @update:value="(k: string) => (currentView = k as ViewKey)"
-              />
-            </NLayoutSider>
-            <NLayoutContent content-style="padding: 16px; height: 100%; overflow: auto; background: var(--bg)">
-              <div style="height: 100%">
-                <DynamoDBView v-if="currentView === 'ddb'" />
-                <S3View v-else-if="currentView === 's3'" />
-                <RedisView v-else />
-              </div>
-            </NLayoutContent>
-          </NLayout>
-        </NLayout>
-      </NDialogProvider>
-    </NMessageProvider>
-  </NConfigProvider>
+  <div class="app">
+    <nav class="rail" aria-label="服务">
+      <ul class="rail__nav">
+        <li v-for="s in SERVICES" :key="s.key">
+          <button
+            type="button"
+            class="rail__item"
+            :class="{ 'is-active': view === s.key }"
+            :aria-current="view === s.key ? 'page' : undefined"
+            @click="view = s.key"
+          >
+            <AppIcon :name="s.icon" />
+            <span>{{ s.label }}</span>
+          </button>
+        </li>
+      </ul>
+      <div class="rail__foot">
+        <AppIconButton icon="more" label="更多" @click="appMenu.toggle($event)" />
+      </div>
+    </nav>
+
+    <main class="app__main">
+      <DynamoDBView v-if="view === 'dynamodb'" />
+      <S3View v-else-if="view === 's3'" />
+      <RedisView v-else />
+    </main>
+
+    <AppMenu
+      v-model:open="appMenu.open.value"
+      :anchor="appMenu.anchor.value"
+      :items="appItems()"
+    />
+    <ConnectionModal />
+    <FeedbackHost />
+  </div>
 </template>

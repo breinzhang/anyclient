@@ -8,6 +8,30 @@
 
 这两条是硬约束：AI 或人新增界面时少加一堆小字注释，把精力放回 UI 和交互上。评审标准——新增灰字说明前先问"这个信息能不能用布局表达"；交付标准——核心链路点得通、空态有引导、无 console 报错。
 
+## 界面规范
+
+整套界面只有一套实现方式：`frontend/src/components/ui/` 的组件库 + `frontend/src/styles/tokens.css` 的设计令牌。
+新界面一律组合这些组件，不另起样式、不引入第二个组件库。
+
+- **版式**：三栏（服务导航 200px · 资源列表 320px · 详情），靠留白与对齐分层。禁止大框套小框、
+  嵌套卡片和多余分割线；表格没有行线，列表没有描边。禁止标语、副标题、徽标和解释性文字——
+  状态用一句 EmptyState 表达，规则写进校验报错。
+- **色彩**：约 90% 黑白灰 + 单一强调色 `--accent`（主按钮、关键数据、选中标记）。没有语义红/绿：
+  危险操作与报错靠图标、文案和确认框区分。浅色为默认，`html.dark` 整套令牌反转。
+- **字体**：全局 Geist（`src/assets/fonts/` 内的可变字体，随应用分发；等宽用 Geist Mono）。
+  标题 18px/600，正文 16px 或 14px、400–500，不出现其它字号。主文字 `#181818`，次要文字 `#6A6A6A`。
+- **间距**：全部取 4px 的整数倍（`--s1`…`--s16`），整体比常规界面宽松约 1.5 倍。控件高 40px。
+- **圆角**：按层级在 8–40px 之间——控件 12、浮层/菜单 16、小弹窗 16、中弹窗 24、大弹窗 32–40。
+- **图标**：Reicon（`reicon-vue`，集中在 `ui/icons.ts`），经 `AppIcon` 渲染：图标本体 18px、线宽 1.5px，
+  居中于 24×24 的透明外框。
+- **按意图显示**：次要操作平时隐藏，悬停、聚焦或开始操作该区域时才出现（`.reveal` + `.reveal-host`）：
+  列表行的「⋯」、表格行的复选框与操作、Redis 值改动后才出现的「保存」、前缀过滤框。次要设置收进
+  「⋯」菜单，而不是平铺在工具栏。
+- **多级菜单**：`AppMenu` 支持任意层级。悬停 150ms 才展开子菜单，离开 250ms 后才收起，期间鼠标落在
+  「上一次位置—子菜单上下角」构成的三角形内时保持子菜单并忽略途经的菜单项（安全三角区）。
+- **验收**：以真实渲染为准——写完必须在浏览器里看对齐、换行、留白、遮挡，浅色与深色各看一遍，
+  并确认 `window.__errors`（开发构建）为空。
+
 ## 架构
 
 ```
@@ -19,7 +43,9 @@ internal/s3svc           S3 服务：Bucket / Object / 进度事件 + TestConn(L
 internal/redissvc        Redis 服务：SCAN / 各类型 CRUD / TTL / 重命名 + TestConn(PING)，standalone 与 cluster
 internal/itemedit        三格式转换核心（plain JSON ↔ DynamoDB JSON ↔ FormAttr）
 internal/httpdev         AWSTOOL_HTTP_ADDR 启用时暴露 HTTP IPC（浏览器调试 / CI 冒烟）
-frontend/src             Vue 3 + Naive UI + CodeMirror 6
+frontend/src/components  三个服务视图 + 自建组件库（ui/）+ CodeMirror 6
+frontend/src/lib         state / theme / feedback / menu / format
+frontend/src/styles      设计令牌与全局样式
 ```
 
 ## 连接模型（按服务独立）
@@ -54,8 +80,11 @@ DynamoDB Local、MinIO 这类不带 STS 的兼容端点也能测通。
   后端返回错误、前端展示空态而非报错弹窗。
 - **Go 侧风格**：与现有包一致——包注释一句话说清职责；导出类型/函数带一行注释；
   错误用 `fmt.Errorf("...: %w", err)` 包上下文。
-- **Vue 侧风格**：`<script setup>` + naive-ui；列表页必有 loading、空态（EmptyState）与
-  操作反馈（message / dialog）；危险操作走 NPopconfirm / dialog 二次确认。
+- **Vue 侧风格**：`<script setup>` + `components/ui` 组件库；表单一律 `v-model`。列表页必有 loading、
+  空态（EmptyState）与操作反馈（`lib/feedback.ts` 的 toast / confirm / prompt）；危险操作先 `confirm()`
+  二次确认。行级与次要操作放进 `AppMenu`（配合 `useAnchoredMenu()`），不平铺按钮。
+- **颜色、字号、间距只引用令牌**：组件里不写十六进制颜色和任意像素值，缺令牌先在 `tokens.css`
+  里补（浅色、深色各一份）。
 
 ## 测试
 
