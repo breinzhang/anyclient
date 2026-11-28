@@ -6,6 +6,7 @@ import AppSegmented from "./ui/AppSegmented.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import CodeJsonEditor from "./CodeJsonEditor.vue";
 import FormAttrRow from "./FormAttrRow.vue";
+import { copyText } from "../lib/clipboard";
 import { toast, confirm } from "../lib/feedback";
 import { attrDisplay } from "../lib/ddbfmt";
 import { errMsg } from "../lib/state";
@@ -27,7 +28,7 @@ const props = withDefaults(
     table: string;
     tableInfo: TableInfo | null;
     item: DynamoItem | null;
-    mode?: "create" | "edit" | "view";
+    mode?: "create" | "edit";
   }>(),
   { mode: "create" }
 );
@@ -58,11 +59,34 @@ const lastError = ref("");
 const originalKey = ref<DynamoItem>({});
 
 // dirty tracks whether the CURRENT view was edited since it was rendered.
+// hasChanges tracks whether any edit occurred since the modal opened.
 const dirty = ref(false);
+const hasChanges = ref(false);
 const rendering = ref(false);
 
 function markDirty(): void {
-  if (!rendering.value) dirty.value = true;
+  if (!rendering.value) {
+    dirty.value = true;
+    hasChanges.value = true;
+  }
+}
+
+async function copyCurrent(): Promise<void> {
+  try {
+    if (activeTab.value === "dynamo") {
+      await copyText(dynamoText.value, "DynamoDB JSON");
+      return;
+    }
+    if (activeTab.value === "json") {
+      await copyText(jsonText.value, "JSON");
+      return;
+    }
+    const item = (await ItemEditor.FromForm(formAttrs.value)) ?? canonical.value;
+    const plain = await ItemEditor.ToPlainText(item);
+    await copyText(plain ?? "{}", "JSON");
+  } catch (e) {
+    lastError.value = errMsg(e);
+  }
 }
 
 function currentKey(): DynamoItem {
@@ -221,6 +245,7 @@ watch(
     activeTab.value = mode.value === "create" ? "form" : "dynamo";
     lastError.value = "";
     busy.value = false;
+    hasChanges.value = false;
     renderTab(activeTab.value);
   }
 );
@@ -246,20 +271,22 @@ watch(formAttrs, () => markDirty(), { deep: true });
           label="编辑方式"
           @update:model-value="(v: string) => switchTab(v as EditorTab)"
         />
+        <span v-if="mode === 'edit' && hasChanges" class="editor__dirty">已修改</span>
+        <AppButton variant="ghost" size="sm" icon="copy" class="editor__copy" @click="copyCurrent">
+          复制
+        </AppButton>
       </div>
       <div class="editor__pane">
         <CodeJsonEditor
           v-if="activeTab === 'json'"
           v-model="jsonText"
           lang="json"
-          :readonly="mode === 'view'"
           @update:model-value="markDirty"
         />
         <CodeJsonEditor
           v-else-if="activeTab === 'dynamo'"
           v-model="dynamoText"
           lang="dynamo"
-          :readonly="mode === 'view'"
           @update:model-value="markDirty"
         />
         <div v-else class="editor__form">
@@ -269,10 +296,9 @@ watch(formAttrs, () => markDirty(), { deep: true });
             :attr="attr"
             :hash-key="hashKey"
             :range-key="rangeKey"
-            :readonly="mode === 'view'"
             @remove="formAttrs.splice(i, 1)"
           />
-          <AppButton v-if="mode !== 'view'" variant="ghost" icon="plus" class="editor__add" @click="addAttr">
+          <AppButton variant="ghost" icon="plus" class="editor__add" @click="addAttr">
             新增属性
           </AppButton>
         </div>
@@ -281,8 +307,8 @@ watch(formAttrs, () => markDirty(), { deep: true });
 
     <template #footer>
       <p v-if="lastError" class="error-line"><AppIcon name="alert" :size="16" />{{ lastError }}</p>
-      <AppButton @click="emit('update:open', false)">{{ mode === "view" ? "关闭" : "取消" }}</AppButton>
-      <AppButton v-if="mode !== 'view'" variant="primary" :loading="busy" @click="save">
+      <AppButton @click="emit('update:open', false)">取消</AppButton>
+      <AppButton variant="primary" :loading="busy" @click="save">
         {{ mode === "create" ? "创建" : "保存" }}
       </AppButton>
     </template>
@@ -299,7 +325,21 @@ watch(formAttrs, () => markDirty(), { deep: true });
 .editor__bar {
   display: flex;
   align-items: center;
+  gap: var(--s3);
   flex: none;
+}
+
+.editor__dirty {
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.editor__copy {
+  margin-left: auto;
 }
 
 /* Grow with the window, but never past what leaves room for the dialog chrome. */

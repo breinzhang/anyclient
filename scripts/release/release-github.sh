@@ -11,7 +11,7 @@ ACTION=${1:?usage: release-github.sh draft|publish <tag>}
 TAG=${2:?usage: release-github.sh draft|publish <tag>}
 ASSETS=distribution/github
 VERSION=${TAG#v}
-TITLE="LocalDevTool $VERSION"
+TITLE="anyclient $VERSION"
 
 case "$ACTION" in
   draft)

@@ -1,13 +1,13 @@
 {
   "fill": {
-    "solid": "srgb:0.09,0.12,0.20,1.00000"
+    "solid": "srgb:0.06,0.10,0.20,1.00000"
   },
   "groups": [
     {
       "layers": [
         {
-          "image-name": "wails_icon_vector.svg",
-          "name": "wails_icon_vector",
+          "image-name": "anyclient_icon.svg",
+          "name": "anyclient_icon",
           "position": {
             "scale": 0.85,
             "translation-in-points": [
@@ -29,9 +29,7 @@
     }
   ],
   "supported-platforms": {
-    "circles": [
-      "watchOS"
-    ],
+    "circles": [],
     "squares": "shared"
   }
 }

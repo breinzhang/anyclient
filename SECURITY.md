@@ -29,7 +29,7 @@ reproduce. Please remove real credentials from anything you attach.
 
 ## Scope of this policy
 
-LocalDevTool is a client. It connects only to the endpoints you configure, and it exposes a
+anyclient is a client. It connects only to the endpoints you configure, and it exposes a
 network service only when started in a debugging mode: with `AWSTOOL_HTTP_ADDR` set, or built
 with `wails3 task build:server`. Do not run those modes on an untrusted network, because anyone
 who can reach the port can use the configured connections. Vulnerabilities in AWS, LocalStack,

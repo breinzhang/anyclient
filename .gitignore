@@ -5,8 +5,6 @@
 /frontend/dist/
 *.syso
 /build/darwin/Assets.car
-/build/linux/LocalDevTool.desktop
-/build/linux/appimage/build/
 /build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 
 # Task / Wails / npm caches

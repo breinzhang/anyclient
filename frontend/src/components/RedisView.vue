@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref, watch } from "vue";
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from "vue";
 import AppButton from "./ui/AppButton.vue";
 import AppIconButton from "./ui/AppIconButton.vue";
 import AppInput from "./ui/AppInput.vue";
@@ -15,12 +15,15 @@ import ConnSwitcher from "./ConnSwitcher.vue";
 import HashEditor from "./HashEditor.vue";
 import ZSetEditor from "./ZSetEditor.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
+import { useSplitWidth } from "../lib/useSplitWidth";
+import { copyText } from "../lib/clipboard";
 import { toast, confirm, prompt } from "../lib/feedback";
-import { fmtTTL } from "../lib/format";
+import { fmtTTL, humanSize } from "../lib/format";
 import { activeRedisConn, errMsg, openConnModal } from "../lib/state";
 import * as Redis from "../../bindings/github.com/brein/awstool/internal/redissvc/service";
 import type { KeyInfo, KeyValue, RedisInfo, StreamEntry, ZItem } from "../../bindings/github.com/brein/awstool/internal/redissvc/models";
 
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("redis", 320);
 const connName = computed(() => activeRedisConn.value?.name ?? "");
 
 // ------------------------------------------------------------- overview
@@ -56,6 +59,8 @@ const checked = ref<string[]>([]);
 let scanSeq = 0;
 
 const checkedSet = computed(() => new Set(checked.value));
+const allKeysChecked = computed(() => keys.value.length > 0 && keys.value.every((k) => checkedSet.value.has(k.name)));
+const someKeysChecked = computed(() => !allKeysChecked.value && keys.value.some((k) => checkedSet.value.has(k.name)));
 
 function isChecked(name: string) {
   return checkedSet.value.has(name);
@@ -63,6 +68,10 @@ function isChecked(name: string) {
 
 function toggleChecked(name: string, v: boolean) {
   checked.value = v ? [...new Set([...checked.value, name])] : checked.value.filter((k) => k !== name);
+}
+
+function toggleAllKeys() {
+  checked.value = allKeysChecked.value ? [] : keys.value.map((k) => k.name);
 }
 
 async function scanKeys(reset = true) {
@@ -109,6 +118,15 @@ const hashOriginal = ref<Map<string, string>>(new Map());
 const linesEdit = ref(""); // list and set share the one-per-line format
 const zsetRows = ref<{ member: string; score: number }[]>([]);
 const ttlInput = ref<number | null>(null);
+const ttlEditing = ref(false);
+const ttlUserChanged = ref(false);
+
+// Value box sizing (string / list / set)
+const valBoxRef = ref<HTMLElement | null>(null);
+const valTextareaRef = ref<HTMLTextAreaElement | null>(null);
+const valBoxHeight = ref<number | null>(null);
+const valBoxWidth = ref<number | null>(null);
+const resizingVal = ref(false);
 
 // What the buffers looked like straight after loading; anything else is a user edit.
 const snapshot = ref("");
@@ -121,7 +139,141 @@ const live = computed(
 );
 const dirty = computed(() => canEdit.value && live.value !== snapshot.value);
 
+const parsedJson = computed(() => {
+  if (kv.value?.type !== "string") return null;
+  const trimmed = strEdit.value.trim();
+  if (!trimmed || (!trimmed.startsWith("{") && !trimmed.startsWith("["))) return null;
+  try {
+    const parsed = JSON.parse(trimmed);
+    return typeof parsed === "object" && parsed !== null ? parsed : null;
+  } catch {
+    return null;
+  }
+});
+
+const valueMeta = computed(() => {
+  const v = kv.value;
+  if (!v) return "";
+  switch (v.type) {
+    case "string":
+      return humanSize(new TextEncoder().encode(strEdit.value).length);
+    case "hash":
+      return `${hashRows.value.length} 个字段`;
+    case "list":
+    case "set":
+      return `${linesOf(linesEdit.value).length} 项`;
+    case "zset":
+      return `${zsetRows.value.length} 个成员`;
+    case "stream":
+      return `${(v.stream ?? []).length} 条记录`;
+    default:
+      return "";
+  }
+});
+
+function formatJson() {
+  if (parsedJson.value === null) return;
+  strEdit.value = JSON.stringify(parsedJson.value, null, 2);
+  void fitValBoxHeight(false);
+}
+
+function minifyJson() {
+  if (parsedJson.value === null) return;
+  strEdit.value = JSON.stringify(parsedJson.value);
+  void fitValBoxHeight(false);
+}
+
+function copyValue() {
+  const v = kv.value;
+  if (!v) return;
+  switch (v.type) {
+    case "string":
+      void copyText(strEdit.value, "Value");
+      break;
+    case "hash": {
+      const obj: Record<string, string> = {};
+      for (const r of hashRows.value) {
+        if (r.field) obj[r.field] = r.value;
+      }
+      void copyText(JSON.stringify(obj, null, 2), "Value");
+      break;
+    }
+    case "list":
+    case "set":
+      void copyText(linesEdit.value, "Value");
+      break;
+    case "zset":
+      void copyText(JSON.stringify(zsetRows.value, null, 2), "Value");
+      break;
+    case "stream":
+      void copyText(JSON.stringify(v.stream ?? [], null, 2), "Value");
+      break;
+  }
+}
+
+async function fitValBoxHeight(resetWidth = false) {
+  await nextTick();
+  if (resetWidth) valBoxWidth.value = null;
+  const ta = valTextareaRef.value;
+  const box = valBoxRef.value;
+  if (!ta || !box) return;
+  const prev = ta.style.height;
+  ta.style.height = "0px";
+  const natural = ta.scrollHeight + 8;
+  ta.style.height = prev;
+  const top = box.getBoundingClientRect().top;
+  const maxH = Math.max(180, window.innerHeight - top - 28);
+  valBoxHeight.value = Math.max(120, Math.min(natural, maxH));
+}
+
+let valDragStartX = 0;
+let valDragStartY = 0;
+let valDragStartW = 0;
+let valDragStartH = 0;
+let valDragParentW = 0;
+let valHandleEl: HTMLElement | null = null;
+
+function onValResizeMove(e: PointerEvent) {
+  if (!resizingVal.value) return;
+  valBoxHeight.value = Math.round(Math.max(120, Math.min(2400, valDragStartH + (e.clientY - valDragStartY))));
+  const dx = e.clientX - valDragStartX;
+  if (Math.abs(dx) > 4 && valDragParentW > 0) {
+    const nextW = Math.round(Math.max(320, Math.min(valDragParentW, valDragStartW + dx)));
+    valBoxWidth.value = nextW >= valDragParentW - 8 ? null : nextW;
+  }
+}
+
+function stopValResize(e?: PointerEvent) {
+  if (!resizingVal.value) return;
+  resizingVal.value = false;
+  if (e && valHandleEl?.hasPointerCapture(e.pointerId)) {
+    valHandleEl.releasePointerCapture(e.pointerId);
+  }
+  valHandleEl = null;
+  window.removeEventListener("pointermove", onValResizeMove);
+  window.removeEventListener("pointerup", stopValResize);
+  window.removeEventListener("pointercancel", stopValResize);
+}
+
+function onValResizeStart(e: PointerEvent) {
+  if (e.button !== 0 || !valBoxRef.value) return;
+  e.preventDefault();
+  resizingVal.value = true;
+  valDragStartX = e.clientX;
+  valDragStartY = e.clientY;
+  valDragStartW = valBoxRef.value.offsetWidth;
+  valDragStartH = valBoxRef.value.offsetHeight;
+  valDragParentW = valBoxRef.value.parentElement?.clientWidth ?? valDragStartW;
+  valHandleEl = e.currentTarget as HTMLElement | null;
+  valHandleEl?.setPointerCapture(e.pointerId);
+  window.addEventListener("pointermove", onValResizeMove);
+  window.addEventListener("pointerup", stopValResize);
+  window.addEventListener("pointercancel", stopValResize);
+}
+
 function fillBuffers(v: KeyValue) {
+  ttlEditing.value = false;
+  ttlUserChanged.value = false;
   ttlInput.value = v.ttl > 0 ? v.ttl : null;
   strEdit.value = v.str ?? "";
   hashOriginal.value = new Map(Object.entries(v.map ?? {}).map(([k, val]) => [k, val ?? ""]));
@@ -149,6 +301,10 @@ async function loadKv() {
     if (name !== selectedKey.value) return;
     kv.value = v;
     fillBuffers(v);
+    syncListTTL();
+    if (v.type === "string" || v.type === "list" || v.type === "set") {
+      void fitValBoxHeight(true);
+    }
   } catch (e) {
     if (name === selectedKey.value) toast(errMsg(e), "error");
   } finally {
@@ -173,7 +329,7 @@ async function saveValue() {
   const v = kv.value;
   if (!v) return;
   const key = selectedKey.value;
-  const ttl = ttlInput.value ?? 0;
+  const ttl = ttlUserChanged.value ? (ttlInput.value ?? 0) : (v.ttl > 0 ? v.ttl : 0);
   savingValue.value = true;
   try {
     switch (v.type) {
@@ -195,7 +351,7 @@ async function saveValue() {
         }
         const removed = [...hashOriginal.value.keys()].filter((f) => !seen.has(f));
         if (removed.length) await Redis.HashDelFields(connName.value, key, removed);
-        if (ttl !== v.ttl) await Redis.SetTTL(connName.value, key, ttl);
+        if (ttl !== (v.ttl > 0 ? v.ttl : 0)) await Redis.SetTTL(connName.value, key, ttl);
         break;
       }
       case "list":
@@ -218,7 +374,6 @@ async function saveValue() {
       }
     }
     toast("已保存");
-    syncListTTL();
     await loadKv();
   } catch (e) {
     toast(errMsg(e), "error");
@@ -227,15 +382,41 @@ async function saveValue() {
   }
 }
 
-/** TTL is edited in place: commit only when it differs from what the server has. */
+function onTtlFocus() {
+  ttlEditing.value = true;
+  ttlUserChanged.value = false;
+}
+
+function onTtlInput(v: number | null) {
+  ttlInput.value = v;
+  if (ttlEditing.value) ttlUserChanged.value = true;
+}
+
+function onTtlBlur() {
+  ttlEditing.value = false;
+  if (ttlUserChanged.value) {
+    void commitTtl();
+  } else if (kv.value) {
+    ttlInput.value = kv.value.ttl > 0 ? kv.value.ttl : null;
+  }
+}
+
+/** TTL is edited in place: commit only when the user actually changed it. */
 async function commitTtl() {
   const v = kv.value;
   if (!v || !selectedKey.value) return;
   const next = ttlInput.value ?? 0;
-  if (next === (v.ttl > 0 ? v.ttl : 0)) return;
+  ttlUserChanged.value = false;
+  ttlEditing.value = false;
+  if (next === (v.ttl > 0 ? v.ttl : 0)) {
+    ttlInput.value = v.ttl > 0 ? v.ttl : null;
+    return;
+  }
   try {
     await Redis.SetTTL(connName.value, selectedKey.value, next);
     toast(next > 0 ? `TTL 已设为 ${next}s` : "已移除过期时间");
+    v.ttl = next > 0 ? next : -1;
+    ttlInput.value = next > 0 ? next : null;
     syncListTTLAfterTtl(next);
     await loadKv();
   } catch (e) {
@@ -402,9 +583,24 @@ watch(connName, () => {
   loadInfo();
 });
 
+let ttlTimer: number | null = null;
+
+function tickTtlCountdown() {
+  for (const k of keys.value) {
+    if (k.ttl > 0) k.ttl = Math.max(0, k.ttl - 1);
+  }
+  if (kv.value && kv.value.ttl > 0) {
+    kv.value.ttl = Math.max(0, kv.value.ttl - 1);
+    if (!ttlEditing.value) {
+      ttlInput.value = kv.value.ttl;
+    }
+  }
+}
+
 onMounted(() => {
   scanKeys(true);
   loadInfo();
+  ttlTimer = window.setInterval(tickTtlCountdown, 1000);
 });
 
 // ------------------------------------------------------------- menus
@@ -414,11 +610,13 @@ const menuKeyName = ref("");
 
 const detailMenuItems = computed<MenuItem[]>(() => [
   { label: "刷新", icon: "refresh", onSelect: () => void loadKv() },
+  { label: "复制 Key", icon: "copy", onSelect: () => void copyText(selectedKey.value, "Key") },
   { label: "重命名…", icon: "pen", onSelect: () => void renameKey(selectedKey.value) },
   { label: "删除…", icon: "trash", separator: true, onSelect: () => void deleteKeys([selectedKey.value]) },
 ]);
 
 const keyMenuItems = computed<MenuItem[]>(() => [
+  { label: "复制 Key", icon: "copy", onSelect: () => void copyText(menuKeyName.value, "Key") },
   { label: "重命名…", icon: "pen", onSelect: () => void renameKey(menuKeyName.value) },
   { label: "删除…", icon: "trash", onSelect: () => void deleteKeys([menuKeyName.value]) },
 ]);
@@ -426,6 +624,11 @@ const keyMenuItems = computed<MenuItem[]>(() => [
 onUnmounted(() => {
   // A scan still in flight must not write into a view that is gone.
   scanSeq++;
+  if (ttlTimer !== null) {
+    clearInterval(ttlTimer);
+    ttlTimer = null;
+  }
+  stopValResize();
 });
 </script>
 
@@ -436,7 +639,7 @@ onUnmounted(() => {
     </EmptyState>
   </div>
 
-  <div v-else class="view">
+  <div v-else class="view" :style="{ '--list-w': `${listWidth}px` }">
     <aside class="view__list">
       <header class="list-head">
         <ConnSwitcher service="redis" :summary="summary" />
@@ -455,6 +658,18 @@ onUnmounted(() => {
           <template #prefix><AppIcon name="search" :size="16" /></template>
         </AppInput>
       </div>
+      <div class="list-toolbar">
+        <span class="list-row__check">
+          <AppCheckbox
+            :model-value="allKeysChecked"
+            :indeterminate="someKeysChecked"
+            :disabled="keys.length === 0"
+            label="全选"
+            @update:model-value="toggleAllKeys"
+          />
+        </span>
+        <span class="list-toolbar__count t-2">已加载 {{ keys.length }}</span>
+      </div>
       <div class="list-body">
         <EmptyState v-if="keys.length === 0 && !loadingKeys" icon="bolt" :title="pattern ? '没有匹配的 Key' : '没有 Key'" compact />
         <div
@@ -464,7 +679,7 @@ onUnmounted(() => {
           :class="{ 'is-active': k.name === selectedKey }"
           @click="openKey(k.name)"
         >
-          <span class="list-row__check reveal" :class="{ 'is-visible': isChecked(k.name) }" @click.stop>
+          <span class="list-row__check" @click.stop>
             <AppCheckbox
               :model-value="isChecked(k.name)"
               :label="`选择 ${k.name}`"
@@ -475,7 +690,7 @@ onUnmounted(() => {
           <span class="row-tail">
             <span class="row-tail__meta">
               <span>{{ k.type }}</span>
-              <span>{{ fmtTTL(k.ttl) }}</span>
+              <span class="ttl-tag" :class="{ 'is-expired': k.ttl === 0 }">{{ fmtTTL(k.ttl) }}</span>
             </span>
             <AppIconButton
               icon="more"
@@ -489,48 +704,92 @@ onUnmounted(() => {
         <button v-if="cursor" type="button" class="load-more" :disabled="loadingKeys" @click="loadMore">加载更多</button>
       </div>
     </aside>
+    <div
+      class="view__resizer"
+      :class="{ 'is-dragging': resizingList }"
+      title="拖拽调整侧边栏宽度，双击重置"
+      @pointerdown="onResizeStart"
+      @dblclick="resetWidth"
+    />
 
     <main class="view__detail">
       <template v-if="kv">
         <header class="detail-head">
-          <h1 class="detail-head__title t-title redis-key" :title="kv.key">{{ kv.key }}</h1>
-          <AppNumberInput
-            v-model="ttlInput"
-            class="ttl"
-            :min="0"
-            placeholder="TTL 秒"
-            label="TTL 秒"
-            mono
-            @enter="commitTtl"
-            @blur="commitTtl"
-          />
+          <div class="detail-head__key">
+            <h1 class="detail-head__title t-title redis-key" :title="kv.key">{{ kv.key }}</h1>
+            <AppIconButton icon="copy" label="复制 Key" size="sm" @click="copyText(kv.key, 'Key')" />
+          </div>
+          <div class="ttl-wrap">
+            <span class="ttl-wrap__label t-2">TTL</span>
+            <AppNumberInput
+              :model-value="ttlInput"
+              class="ttl"
+              :min="0"
+              placeholder="无过期"
+              label="TTL 秒"
+              mono
+              @update:model-value="onTtlInput"
+              @focus="onTtlFocus"
+              @blur="onTtlBlur"
+              @enter="commitTtl"
+            />
+          </div>
           <AppIconButton icon="more" label="更多" @click="toggleDetailMenu($event)" />
           <!-- Saving only matters once something changed. -->
           <AppButton v-if="dirty" variant="primary" :loading="savingValue" @click="saveValue">保存</AppButton>
         </header>
 
+        <div class="redis-val-bar">
+          <span class="val-badge">{{ kv.type.toUpperCase() }}</span>
+          <span v-if="parsedJson !== null" class="val-badge val-badge--accent">JSON</span>
+          <span class="val-meta t-2">{{ valueMeta }}</span>
+          <div class="redis-val-bar__actions">
+            <template v-if="kv.type === 'string' && parsedJson !== null">
+              <AppButton variant="ghost" size="sm" icon="code" @click="formatJson">格式化 JSON</AppButton>
+              <AppButton variant="ghost" size="sm" @click="minifyJson">压缩</AppButton>
+            </template>
+            <AppButton variant="ghost" size="sm" icon="copy" @click="copyValue">复制 Value</AppButton>
+          </div>
+        </div>
+
         <div class="redis-editor">
-          <AppInput
-            v-if="kv.type === 'string'"
-            v-model="strEdit"
-            type="textarea"
-            area
-            mono
-            grow
-            class="redis-editor__area"
-            aria-label="值"
-          />
+          <div
+            v-if="kv.type === 'string' || kv.type === 'list' || kv.type === 'set'"
+            ref="valBoxRef"
+            class="redis-val-box"
+            :style="{
+              height: valBoxHeight ? `${valBoxHeight}px` : undefined,
+              width: valBoxWidth ? `${valBoxWidth}px` : '100%',
+            }"
+          >
+            <textarea
+              v-if="kv.type === 'string'"
+              ref="valTextareaRef"
+              v-model="strEdit"
+              class="redis-val-textarea mono"
+              aria-label="值"
+              spellcheck="false"
+            />
+            <textarea
+              v-else
+              ref="valTextareaRef"
+              v-model="linesEdit"
+              class="redis-val-textarea mono"
+              aria-label="元素"
+              spellcheck="false"
+            />
+            <div
+              class="redis-val-box__handle"
+              title="拖拽调整高度与宽度，双击自适应高度"
+              @pointerdown="onValResizeStart"
+              @dblclick="fitValBoxHeight(true)"
+            >
+              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
+                <path d="M12 4L4 12M12 8L8 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
+              </svg>
+            </div>
+          </div>
           <HashEditor v-else-if="kv.type === 'hash'" v-model="hashRows" class="redis-editor__rows" />
-          <AppInput
-            v-else-if="kv.type === 'list' || kv.type === 'set'"
-            v-model="linesEdit"
-            type="textarea"
-            area
-            mono
-            grow
-            class="redis-editor__area"
-            aria-label="元素"
-          />
           <ZSetEditor v-else-if="kv.type === 'zset'" v-model="zsetRows" class="redis-editor__rows" />
           <div v-else-if="kv.type === 'stream'" class="stream selectable">
             <div v-for="e in kv.stream ?? []" :key="e.id" class="stream__row">
@@ -617,16 +876,47 @@ onUnmounted(() => {
 .list-search {
   flex: none;
   padding: 0 var(--s4);
-  margin-bottom: var(--s4);
+  margin-bottom: var(--s2);
+}
+
+.list-toolbar {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex: none;
+  height: 36px;
+  padding: 0 calc(var(--s4) + var(--s3));
+  margin-bottom: var(--s1);
+  border-bottom: 1px solid var(--hairline);
+}
+
+.list-toolbar__count {
+  flex: 1;
+  min-width: 0;
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .list-row__check {
   display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
+  line-height: 0;
 }
 
 .list-row__label.mono {
   font-size: 14px;
+}
+
+.ttl-tag {
+  font-variant-numeric: tabular-nums;
+}
+
+.ttl-tag.is-expired {
+  color: var(--text-2);
+  opacity: 0.7;
 }
 
 .load-more {
@@ -649,24 +939,145 @@ onUnmounted(() => {
   color: var(--text);
 }
 
+.detail-head__key {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: 1;
+  min-width: 0;
+}
+
+.detail-head__key .detail-head__title {
+  flex: 0 1 auto;
+}
+
 .redis-key {
   font-family: var(--font-mono);
 }
 
-.ttl {
-  width: 152px;
+.ttl-wrap {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
   flex: none;
+}
+
+.ttl-wrap__label {
+  font-size: 12.5px;
+  font-weight: 500;
+}
+
+.ttl {
+  width: 128px;
+  flex: none;
+}
+
+.redis-val-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: none;
+  min-height: 36px;
+  padding: 0 0 var(--s2);
+  border-bottom: 1px solid var(--hairline);
+  margin-bottom: var(--s3);
+}
+
+.val-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 22px;
+  padding: 0 var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--bg-fill);
+  color: var(--text-2);
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.03em;
+}
+
+.val-badge--accent {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.val-meta {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+}
+
+.redis-val-bar__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s1);
+  margin-left: auto;
 }
 
 .redis-editor {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
-  padding: var(--s1) 0 var(--s6);
+  overflow: auto;
+  padding: var(--s1) 0 var(--s4);
 }
 
-.redis-editor__area {
-  min-height: 100%;
+.redis-val-box {
+  position: relative;
+  min-height: 120px;
+  min-width: 320px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: var(--r-md);
+  background: var(--bg-field);
+  overflow: hidden;
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
+}
+
+.redis-val-box:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.redis-val-textarea {
+  display: block;
+  width: 100%;
+  height: 100%;
+  padding: var(--s3) var(--s4) var(--s5) var(--s4);
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 14px;
+  line-height: 22px;
+  resize: none;
+  overflow: auto;
+}
+
+.redis-val-textarea:focus {
+  outline: none;
+}
+
+.redis-val-box__handle {
+  position: absolute;
+  right: 2px;
+  bottom: 2px;
+  width: 20px;
+  height: 20px;
+  display: grid;
+  place-items: center;
+  color: var(--text-2);
+  cursor: nwse-resize;
+  touch-action: none;
+  user-select: none;
+  border-radius: var(--r-sm);
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.redis-val-box__handle:hover {
+  color: var(--text);
+  background: var(--bg-hover);
 }
 
 .redis-editor__rows {

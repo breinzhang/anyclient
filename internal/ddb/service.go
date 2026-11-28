@@ -6,6 +6,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -49,6 +50,15 @@ type GsiSpec struct {
 	Name     string   `json:"name"`
 	HashKey  KeyAttr  `json:"hashKey"`
 	RangeKey *KeyAttr `json:"rangeKey,omitempty"`
+}
+
+// FilterCondition describes one DynamoDB FilterExpression predicate.
+type FilterCondition struct {
+	Attr   string `json:"attr"`   // attribute name (dot-separated paths supported)
+	Type   string `json:"type"`   // S | N | BOOL | NULL | B
+	Op     string `json:"op"`     // = | <> | < | <= | > | >= | between | begins_with | contains | not_contains | exists | not_exists
+	Value  string `json:"value"`  // primary operand (ignored for exists / not_exists / NULL)
+	Value2 string `json:"value2"` // upper bound for between
 }
 
 // ScanResult is the shared shape of ScanItems / QueryItems responses.
@@ -377,8 +387,99 @@ func decodeToken(token string) (map[string]types.AttributeValue, error) {
 	return itemedit.ToTyped(m)
 }
 
-// ScanItems scans a table with an optional page size and continuation token.
-func (s *Service) ScanItems(connName, table string, limit int32, token string) (ScanResult, error) {
+func attrFromFilter(val, typ string) types.AttributeValue {
+	switch typ {
+	case "N":
+		return &types.AttributeValueMemberN{Value: val}
+	case "BOOL":
+		return &types.AttributeValueMemberBOOL{Value: strings.EqualFold(strings.TrimSpace(val), "true")}
+	case "NULL":
+		return &types.AttributeValueMemberNULL{Value: true}
+	case "B":
+		return &types.AttributeValueMemberB{Value: []byte(val)}
+	default:
+		return &types.AttributeValueMemberS{Value: val}
+	}
+}
+
+func buildFilterExpression(filters []FilterCondition, names map[string]string, values map[string]types.AttributeValue) (string, error) {
+	if len(filters) == 0 {
+		return "", nil
+	}
+	var clauses []string
+	for idx, f := range filters {
+		attr := strings.TrimSpace(f.Attr)
+		if attr == "" {
+			continue
+		}
+		parts := strings.Split(attr, ".")
+		var refParts []string
+		for segIdx, part := range parts {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			alias := fmt.Sprintf("#flt%d_%d", idx, segIdx)
+			names[alias] = part
+			refParts = append(refParts, alias)
+		}
+		if len(refParts) == 0 {
+			continue
+		}
+		attrRef := strings.Join(refParts, ".")
+
+		switch f.Op {
+		case "exists":
+			clauses = append(clauses, fmt.Sprintf("attribute_exists(%s)", attrRef))
+		case "not_exists":
+			clauses = append(clauses, fmt.Sprintf("attribute_not_exists(%s)", attrRef))
+		case "=", "<>", "<", "<=", ">", ">=":
+			if f.Type != "NULL" && f.Value == "" {
+				return "", fmt.Errorf("filter condition for %q (%s) requires a value", attr, f.Op)
+			}
+			vKey := fmt.Sprintf(":fltVal%d", idx)
+			values[vKey] = attrFromFilter(f.Value, f.Type)
+			clauses = append(clauses, fmt.Sprintf("%s %s %s", attrRef, f.Op, vKey))
+		case "between":
+			if f.Value == "" || f.Value2 == "" {
+				return "", fmt.Errorf("between filter for %q requires two values", attr)
+			}
+			v1 := fmt.Sprintf(":fltVal%da", idx)
+			v2 := fmt.Sprintf(":fltVal%db", idx)
+			values[v1] = attrFromFilter(f.Value, f.Type)
+			values[v2] = attrFromFilter(f.Value2, f.Type)
+			clauses = append(clauses, fmt.Sprintf("%s BETWEEN %s AND %s", attrRef, v1, v2))
+		case "begins_with":
+			if f.Value == "" {
+				return "", fmt.Errorf("begins_with filter for %q requires a value", attr)
+			}
+			vKey := fmt.Sprintf(":fltVal%d", idx)
+			values[vKey] = attrFromFilter(f.Value, f.Type)
+			clauses = append(clauses, fmt.Sprintf("begins_with(%s, %s)", attrRef, vKey))
+		case "contains":
+			if f.Value == "" {
+				return "", fmt.Errorf("contains filter for %q requires a value", attr)
+			}
+			vKey := fmt.Sprintf(":fltVal%d", idx)
+			values[vKey] = attrFromFilter(f.Value, f.Type)
+			clauses = append(clauses, fmt.Sprintf("contains(%s, %s)", attrRef, vKey))
+		case "not_contains":
+			if f.Value == "" {
+				return "", fmt.Errorf("not_contains filter for %q requires a value", attr)
+			}
+			vKey := fmt.Sprintf(":fltVal%d", idx)
+			values[vKey] = attrFromFilter(f.Value, f.Type)
+			clauses = append(clauses, fmt.Sprintf("NOT contains(%s, %s)", attrRef, vKey))
+		default:
+			return "", fmt.Errorf("unsupported filter operator %q", f.Op)
+		}
+	}
+	return strings.Join(clauses, " AND "), nil
+}
+
+// ScanItems scans a table (or secondary index) with optional filter conditions,
+// page size and continuation token.
+func (s *Service) ScanItems(connName, table, index string, filters []FilterCondition, limit int32, token string) (ScanResult, error) {
 	ctx := context.Background()
 	client, err := s.client(ctx, connName)
 	if err != nil {
@@ -388,7 +489,26 @@ func (s *Service) ScanItems(connName, table string, limit int32, token string) (
 	if err != nil {
 		return ScanResult{}, err
 	}
-	input := &dynamodb.ScanInput{TableName: &table, ExclusiveStartKey: exclusive}
+	names := map[string]string{}
+	values := map[string]types.AttributeValue{}
+	filterExpr, err := buildFilterExpression(filters, names, values)
+	if err != nil {
+		return ScanResult{}, err
+	}
+	input := &dynamodb.ScanInput{
+		TableName:         &table,
+		IndexName:         strPtrIfSet(index),
+		ExclusiveStartKey: exclusive,
+	}
+	if filterExpr != "" {
+		input.FilterExpression = &filterExpr
+	}
+	if len(names) > 0 {
+		input.ExpressionAttributeNames = names
+	}
+	if len(values) > 0 {
+		input.ExpressionAttributeValues = values
+	}
 	if limit > 0 {
 		input.Limit = &limit
 	}
@@ -414,9 +534,9 @@ func (s *Service) ScanItems(connName, table string, limit int32, token string) (
 	return res, nil
 }
 
-// QueryItems queries by key condition. skOp is one of =, <, <=, >, >=,
-// begins_with, between ("" disables the sort-key condition).
-func (s *Service) QueryItems(connName, table, index, pkName, pkType, pkValue, skName, skType, skOp, skVal1, skVal2 string, limit int32, token string) (ScanResult, error) {
+// QueryItems queries by key condition and optional filter conditions.
+// skOp is one of =, <, <=, >, >=, begins_with, between ("" disables the sort-key condition).
+func (s *Service) QueryItems(connName, table, index, pkName, pkType, pkValue, skName, skType, skOp, skVal1, skVal2 string, filters []FilterCondition, limit int32, token string) (ScanResult, error) {
 	ctx := context.Background()
 	client, err := s.client(ctx, connName)
 	if err != nil {
@@ -433,21 +553,28 @@ func (s *Service) QueryItems(connName, table, index, pkName, pkType, pkValue, sk
 		if skName == "" || skVal1 == "" {
 			return ScanResult{}, fmt.Errorf("sort key condition requires name and value")
 		}
-		expr += fmt.Sprintf(" AND %s %s :skVal", skName, skOp)
+		names["#skName"] = skName
+		expr += fmt.Sprintf(" AND #skName %s :skVal", skOp)
 		values[":skVal"] = attrFromScalar(skVal1, skType)
 	case "begins_with":
 		if skName == "" || skVal1 == "" {
 			return ScanResult{}, fmt.Errorf("begins_with requires name and prefix")
 		}
-		expr += fmt.Sprintf(" AND begins_with(%s, :skVal)", skName)
+		names["#skName"] = skName
+		expr += " AND begins_with(#skName, :skVal)"
 		values[":skVal"] = attrFromScalar(skVal1, skType)
 	case "between":
 		if skName == "" || skVal1 == "" || skVal2 == "" {
 			return ScanResult{}, fmt.Errorf("between requires name and two values")
 		}
-		expr += fmt.Sprintf(" AND %s BETWEEN :skVal1 AND :skVal2", skName)
+		names["#skName"] = skName
+		expr += " AND #skName BETWEEN :skVal1 AND :skVal2"
 		values[":skVal1"] = attrFromScalar(skVal1, skType)
 		values[":skVal2"] = attrFromScalar(skVal2, skType)
+	}
+	filterExpr, err := buildFilterExpression(filters, names, values)
+	if err != nil {
+		return ScanResult{}, err
 	}
 	input := &dynamodb.QueryInput{
 		TableName:                 &table,
@@ -455,6 +582,9 @@ func (s *Service) QueryItems(connName, table, index, pkName, pkType, pkValue, sk
 		KeyConditionExpression:    &expr,
 		ExpressionAttributeNames:  names,
 		ExpressionAttributeValues: values,
+	}
+	if filterExpr != "" {
+		input.FilterExpression = &filterExpr
 	}
 	if limit > 0 {
 		input.Limit = &limit

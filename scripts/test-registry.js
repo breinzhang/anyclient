@@ -4,7 +4,7 @@
 // an install needs and nothing more: the packument of a package, its tarball.
 //
 //   node scripts/test-registry.js distribution/npm 4873
-//   npm install -g --registry http://localhost:4873 @brein/localdevtool
+//   npm install -g --registry http://localhost:4873 @brein/anyclient
 "use strict";
 
 const { execFileSync } = require("child_process");

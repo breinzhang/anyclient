@@ -1,7 +1,7 @@
 {
-  "name": "__SCOPE__/localdevtool",
+  "name": "__SCOPE__/anyclient",
   "version": "__VERSION__",
-  "description": "Cross-platform desktop GUI for S3, DynamoDB and Redis: AWS, LocalStack, DynamoDB Local, MinIO or any compatible endpoint",
+  "description": "Desktop GUI for S3, DynamoDB and Redis (macOS Apple Silicon & Windows x64): AWS, LocalStack, DynamoDB Local, MinIO or any compatible endpoint",
   "license": "Apache-2.0",
   "author": "brein",
   "homepage": "__REPOSITORY_URL__#readme",
@@ -24,7 +24,7 @@
     "wails"
   ],
   "bin": {
-    "localdevtool": "./bin/localdevtool.js"
+    "anyclient": "./bin/anyclient.js"
   },
   "files": [
     "bin"
@@ -33,12 +33,8 @@
     "node": ">=18"
   },
   "optionalDependencies": {
-    "__SCOPE__/localdevtool-darwin-arm64": "__VERSION__",
-    "__SCOPE__/localdevtool-darwin-x64": "__VERSION__",
-    "__SCOPE__/localdevtool-linux-arm64": "__VERSION__",
-    "__SCOPE__/localdevtool-linux-x64": "__VERSION__",
-    "__SCOPE__/localdevtool-win32-arm64": "__VERSION__",
-    "__SCOPE__/localdevtool-win32-x64": "__VERSION__"
+    "__SCOPE__/anyclient-darwin-arm64": "__VERSION__",
+    "__SCOPE__/anyclient-win32-x64": "__VERSION__"
   },
   "publishConfig": {
     "access": "public",

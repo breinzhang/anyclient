@@ -13,9 +13,11 @@ import AppMenu from "./ui/AppMenu.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import TransferBar from "./ui/TransferBar.vue";
+import TablePagination from "./ui/TablePagination.vue";
 import ConnSwitcher from "./ConnSwitcher.vue";
 import ItemEditor, { type DynamoItem } from "./ItemEditor.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
+import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { attrDisplay, itemColumns } from "../lib/ddbfmt";
 import { activeDDBConn, errMsg, openConnModal } from "../lib/state";
@@ -25,12 +27,14 @@ import * as ItemEdit from "../../bindings/github.com/brein/awstool/internal/item
 import type {
   BatchGetResult,
   BatchWriteResult,
+  FilterCondition,
   GsiSpec,
   KeyAttr,
   ScanResult,
   TableInfo,
 } from "../../bindings/github.com/brein/awstool/internal/ddb/models";
 
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("dynamodb", 280);
 const connName = computed(() => activeDDBConn.value?.name ?? "");
 
 // ------------------------------------------------------------- tables
@@ -63,8 +67,11 @@ async function selectTable(name: string) {
   currentTable.value = name;
   tableInfo.value = null;
   items.value = [];
+  lastScannedCount.value = 0;
   nextToken.value = "";
   tokenStack.value = [];
+  Object.assign(queryForm, { index: "", pkValue: "", skOp: "", skVal1: "", skVal2: "" });
+  filters.value = [];
   if (!name) return;
   const conn = connName.value;
   const seq = ++loadSeq;
@@ -72,7 +79,7 @@ async function selectTable(name: string) {
     const info = await DDB.DescribeTable(conn, name);
     if (seq !== loadSeq || name !== currentTable.value) return;
     tableInfo.value = info;
-    await reload();
+    if (scanMode.value === "scan") await reload();
   } catch (e) {
     if (seq === loadSeq) toast(errMsg(e), "error");
   }
@@ -180,9 +187,12 @@ const MODES: SelectOption[] = [
   { label: "Query", value: "query" },
 ];
 const scanMode = ref<ScanMode>("scan");
-const pageSize = ref(25);
-const PAGE_SIZES = [10, 25, 50, 100];
+const DDB_PAGE_KEY = "anyclient.ddb.pageSize";
+const PAGE_SIZES = [10, 25, 50, 100, 200];
+const savedDdbPageSize = Number(localStorage.getItem(DDB_PAGE_KEY));
+const pageSize = ref(PAGE_SIZES.includes(savedDdbPageSize) ? savedDdbPageSize : 25);
 const items = ref<DynamoItem[]>([]);
+const lastScannedCount = ref(0);
 const loadingItems = ref(false);
 const tokenStack = ref<string[]>([]); // tokens of the pages before this one
 const currentPageToken = ref("");
@@ -193,6 +203,86 @@ const selected = ref<string[]>([]); // row keys of checked rows
 const currentRowKey = ref<string | null>(null); // row last clicked
 
 const queryForm = reactive({ index: "", pkValue: "", skOp: "", skVal1: "", skVal2: "" });
+
+type FilterRow = {
+  id: number;
+  attr: string;
+  type: string;
+  op: string;
+  value: string;
+  value2: string;
+};
+let nextFilterId = 1;
+const filters = ref<FilterRow[]>([]);
+const attrListId = "ddb-filter-attr-suggestions";
+
+const FILTER_TYPES: SelectOption[] = [
+  { label: "String (S)", value: "S" },
+  { label: "Number (N)", value: "N" },
+  { label: "Bool (BOOL)", value: "BOOL" },
+  { label: "Null (NULL)", value: "NULL" },
+];
+const FILTER_OPS: SelectOption[] = [
+  { label: "=", value: "=" },
+  { label: "≠", value: "<>" },
+  { label: "<", value: "<" },
+  { label: "≤", value: "<=" },
+  { label: ">", value: ">" },
+  { label: "≥", value: ">=" },
+  { label: "between", value: "between" },
+  { label: "begins_with", value: "begins_with" },
+  { label: "contains", value: "contains" },
+  { label: "not_contains", value: "not_contains" },
+  { label: "exists", value: "exists" },
+  { label: "not_exists", value: "not_exists" },
+];
+const BOOL_OPTIONS: SelectOption[] = [
+  { label: "true", value: "true" },
+  { label: "false", value: "false" },
+];
+
+function addFilter() {
+  filters.value.push({ id: nextFilterId++, attr: "", type: "S", op: "=", value: "", value2: "" });
+}
+
+function removeFilter(index: number) {
+  filters.value.splice(index, 1);
+}
+
+function onFilterTypeChange(f: FilterRow, nextType: string) {
+  f.type = nextType;
+  if (nextType === "BOOL" && f.value !== "true" && f.value !== "false") {
+    f.value = "true";
+  } else if (nextType === "NULL") {
+    f.value = "";
+    f.value2 = "";
+  }
+}
+
+function onFilterOpChange(f: FilterRow, nextOp: string) {
+  f.op = nextOp;
+  if (nextOp !== "between") f.value2 = "";
+}
+
+function needsFilterValue(f: FilterRow): boolean {
+  return f.op !== "exists" && f.op !== "not_exists" && f.type !== "NULL";
+}
+
+const hasSearchParams = computed(
+  () =>
+    queryForm.index !== "" ||
+    queryForm.pkValue !== "" ||
+    queryForm.skOp !== "" ||
+    queryForm.skVal1 !== "" ||
+    queryForm.skVal2 !== "" ||
+    filters.value.length > 0
+);
+
+function resetSearch() {
+  Object.assign(queryForm, { index: "", pkValue: "", skOp: "", skVal1: "", skVal2: "" });
+  filters.value = [];
+  if (scanMode.value === "scan") void reload();
+}
 
 const SK_OPS: SelectOption[] = [
   { label: "不限", value: "" },
@@ -207,17 +297,31 @@ const SK_OPS: SelectOption[] = [
 
 const indexOptions = computed<SelectOption[]>(() => [
   { label: "基表", value: "" },
-  ...(tableInfo.value?.gsis ?? []).map((g) => ({ label: g.name, value: g.name })),
+  ...(tableInfo.value?.gsis ?? []).map((g) => ({ label: `${g.name} (GSI)`, value: g.name })),
+  ...(tableInfo.value?.lsis ?? []).map((l) => ({ label: `${l.name} (LSI)`, value: l.name })),
 ]);
 
 const queryTarget = computed(() => {
   if (queryForm.index) {
-    const g = (tableInfo.value?.gsis ?? []).find((x) => x.name === queryForm.index);
-    if (g) return { pk: g.hashKey, sk: g.rangeKey };
+    const idx =
+      (tableInfo.value?.gsis ?? []).find((x) => x.name === queryForm.index) ??
+      (tableInfo.value?.lsis ?? []).find((x) => x.name === queryForm.index);
+    if (idx) return { pk: idx.hashKey, sk: idx.rangeKey };
   }
   if (tableInfo.value) return { pk: tableInfo.value.hashKey, sk: tableInfo.value.rangeKey };
   return null;
 });
+
+watch(
+  () => queryForm.index,
+  () => {
+    if (!queryTarget.value?.sk) {
+      queryForm.skOp = "";
+      queryForm.skVal1 = "";
+      queryForm.skVal2 = "";
+    }
+  }
+);
 
 const hashKeyName = computed(() => tableInfo.value?.hashKey.name ?? "");
 const rangeKeyName = computed(() => tableInfo.value?.rangeKey?.name ?? "");
@@ -232,6 +336,24 @@ function keyOf(row: DynamoItem): DynamoItem {
 
 const rowKey = (row: DynamoItem) => JSON.stringify(keyOf(row));
 
+function buildActiveFilters(): FilterCondition[] | null {
+  const out: FilterCondition[] = [];
+  for (const f of filters.value) {
+    const attr = f.attr.trim();
+    if (!attr) continue;
+    if (needsFilterValue(f) && f.value === "") {
+      toast(`过滤条件「${attr}」缺少比较值`, "error");
+      return null;
+    }
+    if (f.op === "between" && f.value2 === "") {
+      toast(`过滤条件「${attr}」between 需要填写两个值`, "error");
+      return null;
+    }
+    out.push({ attr, type: f.type, op: f.op, value: f.value, value2: f.value2 });
+  }
+  return out;
+}
+
 async function loadPage(token: string | null, resetStack: boolean) {
   const table = currentTable.value;
   if (!table || !connName.value) return;
@@ -240,6 +362,9 @@ async function loadPage(token: string | null, resetStack: boolean) {
     toast("请输入分区键值", "error");
     return;
   }
+  const activeFilters = buildActiveFilters();
+  if (activeFilters === null) return;
+
   const seq = ++loadSeq;
   loadingItems.value = true;
   try {
@@ -259,14 +384,16 @@ async function loadPage(token: string | null, resetStack: boolean) {
         queryForm.skOp,
         queryForm.skVal1,
         queryForm.skVal2,
+        activeFilters,
         pageSize.value,
         token ?? ""
       );
     } else {
-      res = await DDB.ScanItems(connName.value, table, pageSize.value, token ?? "");
+      res = await DDB.ScanItems(connName.value, table, queryForm.index, activeFilters, pageSize.value, token ?? "");
     }
     if (seq !== loadSeq || table !== currentTable.value) return;
     items.value = (res.items ?? []) as DynamoItem[];
+    lastScannedCount.value = res.scannedCount ?? items.value.length;
     nextToken.value = res.nextToken ?? "";
     currentPageToken.value = token ?? "";
     if (resetStack) tokenStack.value = [];
@@ -275,6 +402,14 @@ async function loadPage(token: string | null, resetStack: boolean) {
     if (seq === loadSeq) toast(errMsg(e), "error");
   } finally {
     if (seq === loadSeq) loadingItems.value = false;
+  }
+}
+
+function onPageSizeChange(n: number) {
+  pageSize.value = n;
+  localStorage.setItem(DDB_PAGE_KEY, String(n));
+  if (scanMode.value === "scan" || queryForm.pkValue !== "") {
+    void reload();
   }
 }
 
@@ -344,18 +479,6 @@ const tableMenuItems = computed<MenuItem[]>(() => [
     checked: false,
     children: MODES.map((m) => ({ label: m.label, checked: scanMode.value === m.value, onSelect: () => (scanMode.value = m.value as ScanMode) })),
   },
-  {
-    label: "每页条数",
-    checked: false,
-    children: PAGE_SIZES.map((n) => ({
-      label: `${n} 行`,
-      checked: pageSize.value === n,
-      onSelect: () => {
-        pageSize.value = n;
-        void reload();
-      },
-    })),
-  },
   { label: "批量导入…", icon: "upload", separator: true, onSelect: () => (importOpen.value = true) },
   { label: "批量查询主键…", icon: "search", onSelect: () => (batchGetOpen.value = true) },
   {
@@ -371,17 +494,16 @@ const listMenuItems = computed<MenuItem[]>(() => [
 ]);
 
 const itemMenuItems = computed<MenuItem[]>(() => [
-  { label: "查看", icon: "eye", onSelect: () => menuRow.value && openEditor(menuRow.value, "view") },
-  { label: "编辑", icon: "pen", onSelect: () => menuRow.value && openEditor(menuRow.value, "edit") },
+  { label: "查看 / 编辑", icon: "pen", onSelect: () => menuRow.value && openEditor(menuRow.value, "edit") },
   { label: "删除…", icon: "trash", separator: true, onSelect: () => menuRow.value && void deleteItem(menuRow.value) },
 ]);
 
 // ------------------------------------------------------------- editor
 const editorOpen = ref(false);
 const editorItem = ref<DynamoItem | null>(null);
-const editorMode = ref<"create" | "edit" | "view">("create");
+const editorMode = ref<"create" | "edit">("create");
 
-function openEditor(item: DynamoItem | null, mode: "create" | "edit" | "view") {
+function openEditor(item: DynamoItem | null, mode: "create" | "edit") {
   editorItem.value = item ? (JSON.parse(JSON.stringify(item)) as DynamoItem) : null;
   editorMode.value = mode;
   editorOpen.value = true;
@@ -536,7 +658,7 @@ const batchPercent = computed(() =>
     </EmptyState>
   </div>
 
-  <div v-else class="view">
+  <div v-else class="view" :style="{ '--list-w': `${listWidth}px` }">
     <aside class="view__list">
       <header class="list-head">
         <ConnSwitcher service="dynamodb" />
@@ -554,7 +676,7 @@ const batchPercent = computed(() =>
           :class="{ 'is-active': t === currentTable }"
           @click="selectTable(t)"
         >
-          <span class="list-row__label">{{ t }}</span>
+          <span class="list-row__label" :title="t">{{ t }}</span>
           <span class="row-tail">
             <AppIconButton
               icon="more"
@@ -567,6 +689,13 @@ const batchPercent = computed(() =>
         </div>
       </div>
     </aside>
+    <div
+      class="view__resizer"
+      :class="{ 'is-dragging': resizingList }"
+      title="拖拽调整侧边栏宽度，双击重置"
+      @pointerdown="onResizeStart"
+      @dblclick="resetWidth"
+    />
 
     <main class="view__detail">
       <template v-if="currentTable">
@@ -585,37 +714,124 @@ const batchPercent = computed(() =>
           </template>
         </header>
 
-        <div class="query-bar">
-          <AppSegmented v-model="scanMode" :options="MODES" label="查询方式" />
-          <template v-if="scanMode === 'query'">
-            <AppSelect v-model="queryForm.index" :options="indexOptions" class="query-bar__index" label="索引" />
-            <AppInput
-              v-model="queryForm.pkValue"
-              class="query-bar__value"
-              mono
-              :placeholder="queryTarget?.pk.name"
-              aria-label="分区键值"
-              @enter="reload"
-            />
-            <template v-if="queryTarget?.sk">
-              <AppSelect v-model="queryForm.skOp" :options="SK_OPS" class="query-bar__op" label="排序键条件" />
+        <section class="search-panel" aria-label="检索条件">
+          <div class="search-panel__bar">
+            <AppSegmented v-model="scanMode" :options="MODES" label="查询方式" />
+            <AppSelect v-if="indexOptions.length > 1" v-model="queryForm.index" :options="indexOptions" size="sm" class="search-panel__index" label="索引" />
+            <div class="search-panel__actions">
+              <AppButton variant="ghost" size="sm" icon="plus" @click="addFilter">添加条件</AppButton>
+              <AppButton v-if="hasSearchParams" variant="ghost" size="sm" @click="resetSearch">重置</AppButton>
+              <AppButton variant="primary" size="sm" icon="search" :loading="loadingItems" @click="reload">
+                {{ scanMode === "query" ? "查询" : "扫描" }}
+              </AppButton>
+            </div>
+          </div>
+
+          <div v-if="scanMode === 'query' && queryTarget" class="search-panel__keys">
+            <div class="cond-row">
+              <span class="cond-badge cond-badge--pk">分区键</span>
+              <span class="cond-key mono" :title="`${queryTarget.pk.name} (${queryTarget.pk.type})`">
+                {{ queryTarget.pk.name }}
+                <span class="cond-key__type">{{ queryTarget.pk.type }}</span>
+              </span>
+              <span class="cond-eq mono">=</span>
               <AppInput
-                v-if="queryForm.skOp && queryForm.skOp !== 'between'"
-                v-model="queryForm.skVal1"
-                class="query-bar__value"
+                v-model="queryForm.pkValue"
+                class="cond-val"
+                size="sm"
                 mono
-                :placeholder="queryTarget.sk.name"
+                :placeholder="`输入 ${queryTarget.pk.name} 值（必填）`"
+                aria-label="分区键值"
+                @enter="reload"
+              />
+            </div>
+
+            <div v-if="queryTarget.sk" class="cond-row">
+              <span class="cond-badge cond-badge--sk">排序键</span>
+              <span class="cond-key mono" :title="`${queryTarget.sk.name} (${queryTarget.sk.type})`">
+                {{ queryTarget.sk.name }}
+                <span class="cond-key__type">{{ queryTarget.sk.type }}</span>
+              </span>
+              <AppSelect v-model="queryForm.skOp" :options="SK_OPS" size="sm" class="cond-op" label="排序键条件" />
+              <div v-if="queryForm.skOp === 'between'" class="cond-between">
+                <AppInput v-model="queryForm.skVal1" size="sm" mono placeholder="下限 ≥" aria-label="排序键下限" @enter="reload" />
+                <span class="cond-sep">~</span>
+                <AppInput v-model="queryForm.skVal2" size="sm" mono placeholder="上限 ≤" aria-label="排序键上限" @enter="reload" />
+              </div>
+              <AppInput
+                v-else-if="queryForm.skOp"
+                v-model="queryForm.skVal1"
+                class="cond-val"
+                size="sm"
+                mono
+                :placeholder="`输入 ${queryTarget.sk.name} 值`"
                 aria-label="排序键值"
                 @enter="reload"
               />
-              <template v-if="queryForm.skOp === 'between'">
-                <AppInput v-model="queryForm.skVal1" class="query-bar__value" mono :placeholder="`${queryTarget.sk.name} ≥`" aria-label="排序键下限" @enter="reload" />
-                <AppInput v-model="queryForm.skVal2" class="query-bar__value" mono :placeholder="`${queryTarget.sk.name} ≤`" aria-label="排序键上限" @enter="reload" />
-              </template>
-            </template>
-            <AppButton @click="reload">查询</AppButton>
-          </template>
-        </div>
+              <span v-else class="cond-placeholder">不限制排序键</span>
+            </div>
+          </div>
+
+          <div v-if="filters.length > 0" class="search-panel__filters">
+            <datalist :id="attrListId">
+              <option v-for="colName in columnNames" :key="colName" :value="colName" />
+            </datalist>
+            <div v-for="(f, idx) in filters" :key="f.id" class="cond-row cond-row--filter">
+              <span class="cond-badge">{{ idx === 0 ? "过滤" : "AND" }}</span>
+              <AppInput
+                v-model="f.attr"
+                size="sm"
+                mono
+                class="cond-attr"
+                placeholder="属性名"
+                :list="attrListId"
+                aria-label="过滤属性名"
+                @enter="reload"
+              />
+              <AppSelect
+                :model-value="f.type"
+                :options="FILTER_TYPES"
+                size="sm"
+                class="cond-type"
+                label="属性类型"
+                @update:model-value="(v: string) => onFilterTypeChange(f, v)"
+              />
+              <AppSelect
+                :model-value="f.op"
+                :options="FILTER_OPS"
+                size="sm"
+                class="cond-op"
+                label="比较符"
+                @update:model-value="(v: string) => onFilterOpChange(f, v)"
+              />
+              <span v-if="!needsFilterValue(f)" class="cond-placeholder">无需填写比较值</span>
+              <AppSelect
+                v-else-if="f.type === 'BOOL'"
+                v-model="f.value"
+                :options="BOOL_OPTIONS"
+                size="sm"
+                class="cond-val"
+                label="布尔值"
+              />
+              <div v-else-if="f.op === 'between'" class="cond-between">
+                <AppInput v-model="f.value" size="sm" mono placeholder="起始值" aria-label="起始值" @enter="reload" />
+                <span class="cond-sep">~</span>
+                <AppInput v-model="f.value2" size="sm" mono placeholder="结束值" aria-label="结束值" @enter="reload" />
+              </div>
+              <AppInput
+                v-else
+                v-model="f.value"
+                size="sm"
+                mono
+                class="cond-val"
+                placeholder="比较值"
+                aria-label="过滤比较值"
+                @enter="reload"
+              />
+              <AppIconButton icon="x" label="删除条件" size="sm" @click="removeFilter(idx)" />
+            </div>
+          </div>
+        </section>
 
         <AppTable
           class="grow"
@@ -649,10 +865,19 @@ const batchPercent = computed(() =>
           </template>
         </AppTable>
 
-        <footer v-if="canPrev || canNext" class="pager">
-          <AppIconButton icon="arrowLeft" label="上一页" size="sm" :disabled="!canPrev" @click="prevPage" />
-          <AppIconButton icon="arrowRight" label="下一页" size="sm" :disabled="!canNext" @click="nextPage" />
-        </footer>
+        <TablePagination
+          :page-size="pageSize"
+          :page-size-options="PAGE_SIZES"
+          :page="tokenStack.length + 1"
+          :row-count="items.length"
+          :extra-info="lastScannedCount !== items.length ? `已扫描 ${lastScannedCount} 条` : ''"
+          :can-prev="canPrev"
+          :can-next="canNext"
+          :loading="loadingItems"
+          @update:page-size="onPageSizeChange"
+          @prev="prevPage"
+          @next="nextPage"
+        />
       </template>
 
       <div v-else class="detail-empty">
@@ -815,25 +1040,146 @@ const batchPercent = computed(() =>
   margin-right: var(--s2);
 }
 
-.query-bar {
+.search-panel {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s3);
+  flex: none;
+  padding: var(--s3) var(--s4);
+  margin-bottom: var(--s4);
+  background: var(--bg-sidebar);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+}
+
+.search-panel__bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s3);
+}
+
+.search-panel__index {
+  width: 210px;
   flex: none;
-  margin-bottom: var(--s4);
 }
 
-.query-bar__index {
-  width: 160px;
+.search-panel__actions {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  margin-left: auto;
 }
 
-.query-bar__op {
-  width: 128px;
+.search-panel__keys,
+.search-panel__filters {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s2);
+  padding-top: var(--s2);
+  border-top: 1px solid var(--hairline);
 }
 
-.query-bar__value {
-  width: 200px;
+.cond-row {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+}
+
+.cond-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 24px;
+  flex: none;
+  border-radius: var(--r-sm);
+  background: var(--bg-active);
+  color: var(--text-2);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.cond-badge--pk {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.cond-badge--sk {
+  background: var(--bg-fill);
+  color: var(--text);
+  border: 1px solid var(--hairline);
+}
+
+.cond-key {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 180px;
+  flex: none;
+  height: var(--control-h-sm);
+  padding: 0 var(--s3);
+  border-radius: var(--r-sm);
+  background: var(--bg);
+  border: 1px solid var(--hairline);
+  font-size: 13px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cond-key__type {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-2);
+}
+
+.cond-eq {
+  width: 124px;
+  flex: none;
+  text-align: center;
+  color: var(--text-2);
+}
+
+.cond-attr {
+  width: 180px;
+  flex: none;
+}
+
+.cond-type {
+  width: 124px;
+  flex: none;
+}
+
+.cond-op {
+  width: 124px;
+  flex: none;
+}
+
+.cond-val {
+  flex: 1;
+  min-width: 140px;
+}
+
+.cond-between {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: 1;
+  min-width: 220px;
+}
+
+.cond-sep {
+  color: var(--text-2);
+  flex: none;
+}
+
+.cond-placeholder {
+  flex: 1;
+  font-size: 13px;
+  color: var(--text-2);
+  padding-left: var(--s2);
 }
 
 .ct {

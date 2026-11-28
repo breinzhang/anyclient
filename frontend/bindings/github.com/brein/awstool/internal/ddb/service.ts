@@ -84,18 +84,19 @@ export function PutItem(connName: string, table: string, item: { [_ in string]?:
 }
 
 /**
- * QueryItems queries by key condition. skOp is one of =, <, <=, >, >=,
- * begins_with, between ("" disables the sort-key condition).
+ * QueryItems queries by key condition and optional filter conditions.
+ * skOp is one of =, <, <=, >, >=, begins_with, between ("" disables the sort-key condition).
  */
-export function QueryItems(connName: string, table: string, index: string, pkName: string, pkType: string, pkValue: string, skName: string, skType: string, skOp: string, skVal1: string, skVal2: string, limit: number, token: string): $CancellablePromise<$models.ScanResult> {
-    return $Call.ByID(884371960, connName, table, index, pkName, pkType, pkValue, skName, skType, skOp, skVal1, skVal2, limit, token);
+export function QueryItems(connName: string, table: string, index: string, pkName: string, pkType: string, pkValue: string, skName: string, skType: string, skOp: string, skVal1: string, skVal2: string, filters: $models.FilterCondition[] | null, limit: number, token: string): $CancellablePromise<$models.ScanResult> {
+    return $Call.ByID(884371960, connName, table, index, pkName, pkType, pkValue, skName, skType, skOp, skVal1, skVal2, filters, limit, token);
 }
 
 /**
- * ScanItems scans a table with an optional page size and continuation token.
+ * ScanItems scans a table (or secondary index) with optional filter conditions,
+ * page size and continuation token.
  */
-export function ScanItems(connName: string, table: string, limit: number, token: string): $CancellablePromise<$models.ScanResult> {
-    return $Call.ByID(1969956787, connName, table, limit, token);
+export function ScanItems(connName: string, table: string, index: string, filters: $models.FilterCondition[] | null, limit: number, token: string): $CancellablePromise<$models.ScanResult> {
+    return $Call.ByID(1969956787, connName, table, index, filters, limit, token);
 }
 
 /**

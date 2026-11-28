@@ -1,6 +1,6 @@
 # Third-party licenses
 
-LocalDevTool is licensed under the [Apache License 2.0](LICENSE). The items
+anyclient is licensed under the [Apache License 2.0](LICENSE). The items
 below are distributed with it and keep their own licenses.
 
 ## Wails v3 project template

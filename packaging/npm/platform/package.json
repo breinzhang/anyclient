@@ -1,7 +1,7 @@
 {
-  "name": "__SCOPE__/localdevtool-__PLATFORM__",
+  "name": "__SCOPE__/anyclient-__PLATFORM__",
   "version": "__VERSION__",
-  "description": "LocalDevTool for __PLATFORM__. This package is pulled in automatically; install __SCOPE__/localdevtool instead.",
+  "description": "anyclient for __PLATFORM__. This package is pulled in automatically; install __SCOPE__/anyclient instead.",
   "license": "Apache-2.0",
   "author": "brein",
   "homepage": "__REPOSITORY_URL__#readme",

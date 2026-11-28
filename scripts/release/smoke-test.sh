@@ -32,13 +32,13 @@ done
 
 echo "==> npm install -g $LAUNCHER (registry http://localhost:$PORT)"
 npm install -g --prefix "$PREFIX" --registry "http://localhost:$PORT" --loglevel=error "$LAUNCHER"
-BIN="$PREFIX/bin/localdevtool"
+BIN="$PREFIX/bin/anyclient"
 [ -x "$BIN" ] || { echo "launcher was not installed into $PREFIX/bin" >&2; exit 1; }
 
 echo "==> launcher resolves the platform package"
 OUTPUT=$("$BIN" --version)
 echo "$OUTPUT"
-grep -qx "localdevtool $VERSION" <<< "$OUTPUT" || { echo "unexpected --version output" >&2; exit 1; }
+grep -qx "anyclient $VERSION" <<< "$OUTPUT" || { echo "unexpected --version output" >&2; exit 1; }
 
 PLATFORM_PACKAGE="$LAUNCHER-$(node -e 'console.log(`${process.platform}-${process.arch}`)')"
 # npm nests the dependencies of a global install below the launcher package.

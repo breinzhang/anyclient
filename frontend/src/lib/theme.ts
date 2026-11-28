@@ -5,10 +5,10 @@ import { ref, watch } from "vue";
 // neutrals inverted plus a lighter accent.
 export type Theme = "light" | "dark";
 
-const STORAGE_KEY = "localdevtool.theme";
+const STORAGE_KEY = "anyclient.theme";
 
 function initial(): Theme {
-  const saved = localStorage.getItem(STORAGE_KEY);
+  const saved = localStorage.getItem(STORAGE_KEY) ?? localStorage.getItem("localdevtool.theme");
   return saved === "dark" ? "dark" : "light";
 }
 

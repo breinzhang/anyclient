@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 // Launcher of the npm distribution. The main package carries only this file;
 // the program itself comes from the optional platform package matching the
-// current OS and CPU, checked against the SHA-256 shipped beside it.
+// current OS and CPU (darwin-arm64 or win32-x64), checked against the SHA-256
+// shipped beside it.
 //
-//   macOS    payload/LocalDevTool.app.zip  unpacked to ~/Library/Caches/localdevtool/<version>, opened with `open`
-//   Windows  payload/LocalDevTool.exe      started detached; the shell returns at once
-//   Linux    payload/localdevtool          started in the foreground so start-up errors stay visible
+//   macOS (Apple Silicon)  payload/anyclient.app.zip  unpacked to ~/Library/Caches/anyclient/<version>, opened with `open`
+//   Windows (amd64)        payload/anyclient.exe      started detached; the shell returns at once
 //
-// LOCALDEVTOOL_BIN=/path/to/binary bypasses the lookup (development builds).
+// ANYCLIENT_BIN=/path/to/binary bypasses the lookup (development builds).
 "use strict";
 
 const { spawn, spawnSync } = require("child_process");
@@ -16,10 +16,10 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 
-const NAME = "localdevtool";
-const APP_NAME = "LocalDevTool";
+const NAME = "anyclient";
+const APP_NAME = "anyclient";
 const pkg = require("../package.json");
-// The platform packages share this package's scope, e.g. "@user/localdevtool-linux-x64".
+// The platform packages share this package's scope, e.g. "@user/anyclient-darwin-arm64".
 const SCOPE = pkg.name.split("/")[0];
 const SUPPORTED = Object.keys(pkg.optionalDependencies).map((name) => name.split("/")[1].replace(`${NAME}-`, ""));
 const CACHE_DIR = path.join(os.homedir(), "Library", "Caches", NAME);
@@ -35,7 +35,7 @@ function fail(message) {
 // Locates the payload for this platform and verifies it against payload.sha256.
 // Returns { binary, name } for an executable payload or { zip } for the macOS bundle.
 function resolvePayload() {
-  if (process.env.LOCALDEVTOOL_BIN) return { binary: process.env.LOCALDEVTOOL_BIN, name: "LOCALDEVTOOL_BIN" };
+  if (process.env.ANYCLIENT_BIN) return { binary: process.env.ANYCLIENT_BIN, name: "ANYCLIENT_BIN" };
 
   if (!SUPPORTED.includes(platform)) {
     fail(`unsupported platform ${platform} (supported: ${SUPPORTED.join(", ")})`);
@@ -52,7 +52,7 @@ function resolvePayload() {
     );
   }
 
-  const file = process.platform === "darwin" ? `${APP_NAME}.app.zip` : process.platform === "win32" ? `${APP_NAME}.exe` : NAME;
+  const file = process.platform === "darwin" ? `${APP_NAME}.app.zip` : `${APP_NAME}.exe`;
   const payload = path.join(packageDir, "payload", file);
   if (!fs.existsSync(payload)) {
     fail(`${platformPackage} is broken: ${path.posix.join("payload", file)} is missing. Reinstall it.`);
@@ -109,21 +109,9 @@ function openApp(app, args) {
 
 function startBinary(binary, args) {
   if (!fs.existsSync(binary)) fail(`no binary found at ${binary}`);
-  if (process.platform === "win32") {
-    const child = spawn(binary, args, { detached: true, stdio: "ignore" });
-    child.on("error", (err) => fail(`could not start ${binary}: ${err.message}`));
-    child.unref();
-    return;
-  }
-  const child = spawn(binary, args, { stdio: "inherit" });
+  const child = spawn(binary, args, { detached: true, stdio: "ignore" });
   child.on("error", (err) => fail(`could not start ${binary}: ${err.message}`));
-  for (const signal of ["SIGINT", "SIGTERM"]) {
-    process.on(signal, () => child.kill(signal));
-  }
-  child.on("exit", (code, signal) => {
-    if (signal) process.kill(process.pid, signal);
-    else process.exitCode = code === null ? 1 : code;
-  });
+  child.unref();
 }
 
 function main() {

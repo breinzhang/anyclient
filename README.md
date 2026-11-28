@@ -1,16 +1,16 @@
-# LocalDevTool
+# anyclient
 
 **Desktop GUI for S3, DynamoDB and Redis** — for AWS, LocalStack, DynamoDB Local, MinIO and any other compatible endpoint.
 
-[![CI](https://github.com/breinzhang/awstool/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/breinzhang/awstool)](../../releases/latest)
-[![npm](https://img.shields.io/npm/v/@brein/localdevtool)](https://www.npmjs.com/package/@brein/localdevtool)
+[![CI](https://github.com/breinzhang/anyclient/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/breinzhang/anyclient)](../../releases/latest)
+[![npm](https://img.shields.io/npm/v/@brein/anyclient)](https://www.npmjs.com/package/@brein/anyclient)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%2012%2B%20%C2%B7%20Windows%2010%2B%20%C2%B7%20Linux-blue.svg)](#installation)
+[![Platforms](https://img.shields.io/badge/platforms-macOS%20Apple%20Silicon%20%C2%B7%20Windows%20x64-blue.svg)](#installation)
 
 English | [简体中文](README.zh-CN.md)
 
-LocalDevTool is a native desktop application, built with Go, Wails and Vue 3. Each service keeps
+anyclient is a native desktop application, built with Go, Wails and Vue 3. Each service keeps
 its own list of connections, so a LocalStack stack, a DynamoDB Local container, a MinIO server,
 a local Redis and a real AWS account can coexist and be switched between in one window.
 
@@ -69,31 +69,28 @@ a local Redis and a real AWS account can coexist and be switched between in one 
 
 | Channel | Install |
 | --- | --- |
-| Homebrew (macOS) | `brew install --cask breinzhang/localdevtool/localdevtool` |
-| npm (macOS, Linux, Windows) | `npm install -g @brein/localdevtool`, then run `localdevtool` |
-| GitHub Releases | [Download](../../releases/latest) a DMG, the Windows installer or a Linux package |
+| npm (macOS Apple Silicon, Windows x64) | `npm install -g @brein/anyclient`, then run `anyclient` |
+| GitHub Releases | [Download](../../releases/latest) the macOS DMG or Windows x64 installer |
 
 Requirements per platform:
 
 | Platform | Architectures | Needs |
 | --- | --- | --- |
-| macOS 12 or newer | Apple Silicon, Intel | — |
-| Windows 10 or newer | x64, ARM64 | [Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), preinstalled on Windows 11 |
-| Linux | x64, arm64 | GTK 4 and WebKitGTK 6.0: `libgtk-4-1` and `libwebkitgtk-6.0-4` on Debian and Ubuntu, `gtk4` and `webkitgtk6.0` on Fedora and Arch Linux |
+| macOS 12 or newer | Apple Silicon (M-series) | — |
+| Windows 10 or newer | x64 (amd64) | [Edge WebView2 Runtime](https://developer.microsoft.com/microsoft-edge/webview2/), preinstalled on Windows 11 |
 
 Notes on the first launch:
 
 - **macOS.** The app is signed ad-hoc, not with an Apple Developer certificate. If macOS refuses
   to open it, go to *System Settings → Privacy & Security* and click *Open Anyway*. If macOS 15 or
-  newer reports the app as damaged, run `xattr -cr /Applications/LocalDevTool.app` once.
+  newer reports the app as damaged, run `xattr -cr /Applications/anyclient.app` once.
 - **Windows.** SmartScreen warns about an unknown publisher: choose *More info → Run anyway*.
 - **npm.** Node.js 18 or newer. The program for your platform is installed as an optional
   dependency; no install script runs and nothing is downloaded besides the packages themselves.
-  On macOS the app bundle is unpacked to `~/Library/Caches/localdevtool/<version>` and opened
+  On macOS the app bundle is unpacked to `~/Library/Caches/anyclient/<version>` and opened
   with `open`, so the terminal is free again immediately. Windows starts the program detached
-  as well. On Linux the process stays attached to the terminal so that start-up errors, such as
-  missing libraries, remain visible.
-  `localdevtool --version` checks that the package for this machine is installed and intact.
+  as well.
+  `anyclient --version` checks that the package for this machine is installed and intact.
 
 ## Quick start
 
@@ -126,9 +123,8 @@ Connections are stored in a single JSON file:
 
 | Platform | Location |
 | --- | --- |
-| macOS | `~/Library/Application Support/localdevtool/config.json` |
-| Linux | `~/.config/localdevtool/config.json` |
-| Windows | `%AppData%\localdevtool\config.json` |
+| macOS | `~/Library/Application Support/anyclient/config.json` |
+| Windows | `%AppData%\anyclient\config.json` |
 
 ```json
 {
@@ -169,8 +165,8 @@ for all AWS services, is migrated on the next start.
 ### Run and build
 
 ```sh
-git clone https://github.com/breinzhang/awstool.git
-cd awstool
+git clone https://github.com/breinzhang/anyclient.git
+cd anyclient
 
 wails3 dev                        # development mode with hot reload
 wails3 task build                 # production build for this platform, written to bin/
@@ -198,7 +194,7 @@ Set `AWSTOOL_HTTP_ADDR` to serve the interface and its IPC over HTTP, so ordinar
 can drive it:
 
 ```sh
-AWSTOOL_HTTP_ADDR=:9345 ./bin/LocalDevTool    # then open http://localhost:9345
+AWSTOOL_HTTP_ADDR=:9345 ./bin/anyclient       # then open http://localhost:9345
 wails3 task build:server                       # or build a headless variant without a window
 ```
 
@@ -225,9 +221,9 @@ docs/DEVELOPMENT.md      architecture and conventions (简体中文)
 
 ## Releasing
 
-Pushing a `v*` tag runs [the Release workflow](../../actions/workflows/release.yml): six build
-jobs produce the installers, which are then assembled and published to GitHub Releases, npm
-(trusted publishing, no token stored) and the Homebrew tap. A manual run only builds and
+Pushing a `v*` tag runs [the Release workflow](../../actions/workflows/release.yml): two build
+jobs (`macos-arm64` and `windows-x64`) produce the installers, which are then assembled and published
+to GitHub Releases and npm (trusted publishing, no token stored). A manual run only builds and
 attaches the distribution for inspection unless *Publish* is ticked.
 
 The one-time setup and the whole procedure, including troubleshooting, are in
@@ -255,6 +251,6 @@ issue, please follow [SECURITY.md](SECURITY.md) instead of opening a public issu
 [Apache License 2.0](LICENSE). Third-party components and their licenses are listed in
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
-LocalDevTool is built with [Wails](https://v3.wails.io), [Vue 3](https://vuejs.org),
+anyclient is built with [Wails](https://v3.wails.io), [Vue 3](https://vuejs.org),
 [Naive UI](https://www.naiveui.com), [CodeMirror 6](https://codemirror.net), the
 [AWS SDK for Go v2](https://github.com/aws/aws-sdk-go-v2) and [go-redis](https://github.com/redis/go-redis).

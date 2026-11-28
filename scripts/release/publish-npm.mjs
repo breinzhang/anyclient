@@ -13,7 +13,7 @@
 //   node scripts/release/publish-npm.mjs --dry-run        check every tarball, publish nothing
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { DISTRIBUTION, fail, log, npm, readJson } from "./common.mjs";
+import { DISTRIBUTION, fail, log, npm, PACKAGE_NAME, readJson } from "./common.mjs";
 import { TARGETS } from "./targets.mjs";
 
 const REGISTRY = process.env.NPM_REGISTRY || "https://registry.npmjs.org";
@@ -47,11 +47,11 @@ function main(argv) {
   const manifest = readJson(manifestPath);
   const scope = manifest[manifest.length - 1].name.split("/")[0];
   const platforms = manifest.slice(0, -1).map((entry) => entry.name);
-  const expected = TARGETS.map((t) => `${scope}/localdevtool-${t.npm}`);
+  const expected = TARGETS.map((t) => `${scope}/${PACKAGE_NAME}-${t.npm}`);
   for (const name of expected) {
-    if (!platforms.includes(name)) fail(`${name} is missing from distribution/npm. Assemble all six targets first.`);
+    if (!platforms.includes(name)) fail(`${name} is missing from distribution/npm. Assemble all ${TARGETS.length} targets first.`);
   }
-  if (manifest.at(-1).name !== `${scope}/localdevtool`) fail("packages.json must list the launcher last.");
+  if (manifest.at(-1).name !== `${scope}/${PACKAGE_NAME}`) fail("packages.json must list the launcher last.");
 
   // npm only issues itself an OIDC token inside a CI run that requested one.
   const oidc = Boolean(process.env.ACTIONS_ID_TOKEN_REQUEST_URL && process.env.ACTIONS_ID_TOKEN_REQUEST_TOKEN);

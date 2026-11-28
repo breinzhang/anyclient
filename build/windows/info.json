@@ -10,7 +10,7 @@
 			"CompanyName": "brein",
 			"FileDescription": "S3 / DynamoDB / Redis visual tool for local and cloud services",
 			"LegalCopyright": "© 2026, brein",
-			"ProductName": "LocalDevTool",
+			"ProductName": "anyclient",
 			"Comments": "Cross-platform S3 / DynamoDB / Redis desktop tool"
 		}
 	}

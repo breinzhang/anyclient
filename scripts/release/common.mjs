@@ -18,12 +18,12 @@ export const DIST = path.join(ROOT, "dist");
 export const PACKAGES = path.join(ROOT, "packages");
 export const DISTRIBUTION = path.join(ROOT, "distribution");
 
-export const APP_NAME = "LocalDevTool";
-export const PACKAGE_NAME = "localdevtool";
+export const APP_NAME = "anyclient";
+export const PACKAGE_NAME = "anyclient";
 
 // Defaults for local runs. GitHub Actions overrides the repository through
 // GITHUB_REPOSITORY and the npm scope through the NPM_SCOPE repository variable.
-export const DEFAULT_REPOSITORY = "breinzhang/awstool";
+export const DEFAULT_REPOSITORY = "breinzhang/anyclient";
 export const DEFAULT_NPM_SCOPE = "@brein";
 
 export function repository() {

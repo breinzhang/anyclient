@@ -11,6 +11,7 @@ export type {
     BatchProgress,
     BatchWriteResult,
     ConnTestResult,
+    FilterCondition,
     GsiSpec,
     IndexInfo,
     KeyAttr,

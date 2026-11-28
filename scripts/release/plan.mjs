@@ -1,13 +1,12 @@
 #!/usr/bin/env node
 // First job of the release workflow: work out the version, decide whether this
-// run publishes, and validate the configuration before six build jobs spend
+// run publishes, and validate the configuration before the build jobs spend
 // runner time on a release that could not be published anyway.
 //
 // Inputs (GitHub Actions sets them automatically):
 //   GITHUB_REF_TYPE / GITHUB_REF_NAME    a pushed v* tag always publishes
 //   PUBLISH                               the checkbox of a manual run
-//   NPM_SCOPE, HOMEBREW_TAP_REPOSITORY    repository variables
-//   HOMEBREW_TAP_TOKEN                    repository secret
+//   NPM_SCOPE                             repository variable
 //
 // Output: version, tag and publish, written to the file named by GITHUB_OUTPUT.
 import { appendFileSync } from "node:fs";
@@ -21,16 +20,6 @@ function checkConfiguration() {
     fail("NPM_SCOPE is not set. Add it under Settings > Secrets and variables > Actions > Variables.");
   }
   npmScope();
-  const tap = process.env.HOMEBREW_TAP_REPOSITORY || "";
-  if (!/^[A-Za-z0-9_.-]+\/homebrew-[A-Za-z0-9_.-]+$/.test(tap)) {
-    fail(
-      'HOMEBREW_TAP_REPOSITORY must look like "your-name/homebrew-localdevtool" (owner/repository, no https://, no .git). ' +
-        "Add it under Settings > Secrets and variables > Actions > Variables.",
-    );
-  }
-  if (!process.env.HOMEBREW_TAP_TOKEN) {
-    fail("HOMEBREW_TAP_TOKEN is missing. Add it under Settings > Secrets and variables > Actions > Secrets.");
-  }
   const identifier = /<key>CFBundleIdentifier<\/key>\s*<string>([^<]+)<\/string>/.exec(
     readText(path.join(ROOT, "build/darwin/Info.plist")),
   )?.[1];

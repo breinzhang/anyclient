@@ -1,4 +1,4 @@
-# LocalDevTool 开发文档
+# anyclient 开发文档
 
 ## 设计原则（写 UI 前先读这两条）
 
@@ -51,7 +51,7 @@ frontend/src/styles      设计令牌与全局样式
 ## 连接模型（按服务独立）
 
 本工具不绑定 AWS。每个服务管理自己的连接列表与激活选择，互不影响，配置持久化在
-`<UserConfigDir>/localdevtool/config.json`：
+`<UserConfigDir>/anyclient/config.json`：
 
 ```json
 {

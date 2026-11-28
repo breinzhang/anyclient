@@ -185,7 +185,7 @@ function styleOf(col: TableColumn<T>) {
         <thead>
           <tr>
             <th v-if="selectable" class="table__check">
-              <span v-if="rowKeys.length > 0" class="reveal" :class="{ 'is-visible': selected.length > 0 }">
+              <span v-if="rowKeys.length > 0" class="table__check-box">
                 <AppCheckbox
                   :model-value="allChecked"
                   :indeterminate="someChecked"
@@ -245,7 +245,7 @@ function styleOf(col: TableColumn<T>) {
             @dblclick="emit('row-open', row)"
           >
             <td v-if="selectable" class="table__check" @click.stop>
-              <span v-if="canSelect(row)" class="reveal" :class="{ 'is-visible': isSelected(row) }">
+              <span v-if="canSelect(row)" class="table__check-box">
                 <AppCheckbox
                   :model-value="isSelected(row)"
                   label="选择此行"
@@ -308,17 +308,22 @@ function styleOf(col: TableColumn<T>) {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-md);
+  background: var(--bg);
+  overflow: hidden;
 }
 
 .table-wrap {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  border-radius: var(--r-md);
 }
 
 .table__el {
-  --check-col: 48px;
+  --check-col: 44px;
+  --row-zebra: color-mix(in srgb, var(--bg-sidebar) 45%, var(--bg));
+  --row-selected: color-mix(in srgb, var(--accent) 9%, var(--bg));
   width: max-content;
   min-width: 100%;
   border-collapse: separate;
@@ -327,7 +332,7 @@ function styleOf(col: TableColumn<T>) {
 
 .table__th,
 .table__td {
-  padding: var(--s3);
+  padding: 8px 14px;
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
@@ -337,10 +342,12 @@ function styleOf(col: TableColumn<T>) {
   position: sticky;
   top: 0;
   z-index: 2;
-  height: 48px;
-  background: var(--bg);
-  font-size: 14px;
-  font-weight: 500;
+  height: 40px;
+  background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
   color: var(--text-2);
 }
 
@@ -355,11 +362,19 @@ function styleOf(col: TableColumn<T>) {
 }
 
 .table__td {
+  height: 40px;
+  font-size: 13.5px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg);
   /* Cap any one column so a long value cannot push the rest off screen. */
-  max-width: 240px;
+  max-width: 260px;
   overflow: hidden;
   text-overflow: ellipsis;
   transition: background-color var(--dur-fast) var(--ease);
+}
+
+.table__td.is-align-right {
+  font-variant-numeric: tabular-nums;
 }
 
 .table__td.is-primary {
@@ -405,19 +420,31 @@ function styleOf(col: TableColumn<T>) {
 .table__check {
   width: var(--check-col);
   min-width: var(--check-col);
-  padding-left: var(--s4) !important;
-  padding-right: 0 !important;
+  max-width: var(--check-col);
+  padding: 0 !important;
+  text-align: center;
+  vertical-align: middle;
 }
 
-.table__check .reveal {
+th.table__check {
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+td.table__check {
+  height: 40px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg);
+  transition: background-color var(--dur-fast) var(--ease);
+}
+
+.table__check-box {
   display: inline-flex;
-}
-
-/* The select-all box follows the pointer's interest in the table as a whole. */
-.table:hover th.table__check .reveal,
-.table:focus-within th.table__check .reveal {
-  opacity: 1;
-  pointer-events: auto;
+  align-items: center;
+  justify-content: center;
+  vertical-align: middle;
+  line-height: 0;
 }
 
 /* Row actions stay in reach while the table scrolls sideways. */
@@ -426,9 +453,23 @@ function styleOf(col: TableColumn<T>) {
   right: 0;
   width: var(--check-col);
   min-width: var(--check-col);
-  padding-right: var(--s2) !important;
-  padding-left: 0 !important;
+  padding: 0 var(--s2) !important;
   text-align: right;
+  vertical-align: middle;
+  box-shadow: inset 1px 0 0 var(--hairline);
+}
+
+th.table__actions {
+  height: 40px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-sidebar);
+}
+
+td.table__actions {
+  height: 40px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--bg);
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .table__actions .reveal {
@@ -443,6 +484,11 @@ function styleOf(col: TableColumn<T>) {
   position: sticky;
   left: 0;
   z-index: 1;
+}
+
+.table__td.is-sticky,
+th.table__th.is-sticky {
+  box-shadow: inset -1px 0 0 var(--hairline);
 }
 
 /* Stacking: pinned body cells < header cells < pinned header cells < header corners. */
@@ -460,25 +506,33 @@ th.table__actions {
   left: var(--check-col);
 }
 
-.table__check,
-.table__actions,
-.table__td.is-sticky,
-th.table__th {
-  background: var(--bg);
-}
-
 /* --- row states ------------------------------------------------------------ */
+
+.table__row:nth-child(even) .table__td,
+.table__row:nth-child(even) .table__check,
+.table__row:nth-child(even) .table__actions {
+  background: var(--row-zebra);
+}
 
 .table__row:hover .table__td,
 .table__row.is-current .table__td,
-.table__row.is-selected .table__td,
 .table__row:hover .table__check,
 .table__row.is-current .table__check,
-.table__row.is-selected .table__check,
 .table__row:hover .table__actions,
-.table__row.is-current .table__actions,
-.table__row.is-selected .table__actions {
+.table__row.is-current .table__actions {
   background: var(--row-hover);
+}
+
+.table__row.is-selected .table__td,
+.table__row.is-selected .table__check,
+.table__row.is-selected .table__actions {
+  background: var(--row-selected);
+}
+
+.table__row:last-child .table__td,
+.table__row:last-child .table__check,
+.table__row:last-child .table__actions {
+  border-bottom: none;
 }
 
 .table__state {
@@ -494,6 +548,7 @@ th.table__th {
   height: 2px;
   overflow: hidden;
   pointer-events: none;
+  z-index: 5;
 }
 
 .table__loading::after {
@@ -520,7 +575,8 @@ th.table__th {
   position: relative;
   flex: none;
   height: var(--s3);
-  margin-top: var(--s1);
+  border-top: 1px solid var(--hairline);
+  background: var(--bg);
   cursor: default;
   touch-action: none;
 }

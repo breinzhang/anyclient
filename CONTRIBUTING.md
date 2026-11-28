@@ -1,4 +1,4 @@
-# Contributing to LocalDevTool
+# Contributing to anyclient
 
 Thanks for your interest. This page covers what it takes to get a change merged.
 [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md) has more on the architecture and conventions (简体中文).

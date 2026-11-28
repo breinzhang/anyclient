@@ -1,20 +1,18 @@
 <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#243258"/>
-      <stop offset="1" stop-color="#0c1220"/>
+      <stop offset="0" stop-color="#17274d"/>
+      <stop offset="1" stop-color="#0b1326"/>
     </linearGradient>
-    <linearGradient id="bolt" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#ffc44d"/>
-      <stop offset="1" stop-color="#ff7a2d"/>
+    <linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1">
+      <stop offset="0" stop-color="#5cc8ff"/>
+      <stop offset="1" stop-color="#2b86e8"/>
     </linearGradient>
   </defs>
-  <rect width="1024" height="1024" rx="232" fill="url(#bg)"/>
-  <g fill="#f4f7ff">
-    <circle cx="405" cy="505" r="118"/>
-    <circle cx="550" cy="448" r="148"/>
-    <circle cx="662" cy="522" r="108"/>
-    <rect x="300" y="518" width="465" height="118" rx="59"/>
-  </g>
-  <path d="M549 322 L412 592 L520 592 L464 782 L644 518 L534 518 L612 322 Z" fill="url(#bolt)"/>
+  <rect width="1024" height="1024" rx="224" fill="url(#bg)"/>
+  <path d="M432 256 L516 256 L326 672 L222 768 Z" fill="url(#sky)"/>
+  <path d="M516 256 L596 256 L472 528 L612 528 L572 612 L348 612 L222 768 L352 768 L422 652 L532 652 Z" fill="#ffffff"/>
+  <path d="M578 308 L636 446 L524 624 L612 456 Z" fill="url(#sky)" opacity="0.85"/>
+  <path d="M596 256 L802 768 L678 768 L570 500 L592 430 L552 346 Z" fill="#ffffff"/>
+  <path d="M626 640 L678 768 L802 768 L718 688 Z" fill="url(#sky)"/>
 </svg>

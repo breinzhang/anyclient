@@ -1,6 +1,6 @@
 # frontend
 
-The Vue 3 + TypeScript interface of LocalDevTool, bundled with Vite. The UI is
+The Vue 3 + TypeScript interface of anyclient, bundled with Vite. The UI is
 built from a small in-house component kit (`src/components/ui/`) that follows
 the design tokens in `src/styles/tokens.css`; there is no third-party
 component library.
@@ -30,7 +30,7 @@ Start the app once with the HTTP dev transport and a throwaway config
 directory, then edit the frontend with hot reload:
 
 ```sh
-go build -o /tmp/LocalDevTool . && HOME=/tmp/ldt-home AWSTOOL_HTTP_ADDR=:9345 /tmp/LocalDevTool
+go build -o /tmp/anyclient . && HOME=/tmp/ldt-home AWSTOOL_HTTP_ADDR=:9345 /tmp/anyclient
 npm run dev        # proxies /wails/runtime to http://127.0.0.1:9345 (AWSTOOL_HTTP_ORIGIN to change)
 ```
 

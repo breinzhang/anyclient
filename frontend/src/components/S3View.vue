@@ -12,8 +12,10 @@ import AppSwitch from "./ui/AppSwitch.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import TransferBar from "./ui/TransferBar.vue";
+import TablePagination from "./ui/TablePagination.vue";
 import ConnSwitcher from "./ConnSwitcher.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
+import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { humanSize, humanTime } from "../lib/format";
 import { activeS3Conn, errMsg, openConnModal } from "../lib/state";
@@ -24,6 +26,8 @@ import type {
   ObjectInfo,
   ProgressEvent,
 } from "../../bindings/github.com/brein/awstool/internal/s3svc/models";
+
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("s3", 280);
 
 const connName = computed(() => activeS3Conn.value?.name ?? "");
 
@@ -123,6 +127,11 @@ async function deleteBucket(name: string) {
 // single directory listing.
 type ObjectRow = ObjectInfo & { prefix?: boolean };
 
+const S3_PAGE_KEY = "anyclient.s3.pageSize";
+const PAGE_SIZES = [10, 25, 50, 100, 200];
+const savedS3PageSize = Number(localStorage.getItem(S3_PAGE_KEY));
+const pageSize = ref(PAGE_SIZES.includes(savedS3PageSize) ? savedS3PageSize : 50);
+
 const rows = ref<ObjectRow[]>([]);
 const prefixParts = ref<string[]>([]);
 const nextToken = ref("");
@@ -146,7 +155,7 @@ async function loadObjects(token = "", resetStack = true) {
   const seq = ++loadSeq;
   loading.value = true;
   try {
-    const res = await S3.ListObjects(connName.value, bucket, prefix.value + filter.value, token, 50);
+    const res = await S3.ListObjects(connName.value, bucket, prefix.value + filter.value, token, pageSize.value);
     if (seq !== loadSeq || bucket !== currentBucket.value) return;
     const folders: ObjectRow[] = (res.prefixes ?? []).map((p) => ({
       key: p,
@@ -194,6 +203,12 @@ function prevPage() {
 
 const canPrev = computed(() => tokenStack.value.length > 0);
 const canNext = computed(() => nextToken.value !== "");
+
+function onPageSizeChange(n: number) {
+  pageSize.value = n;
+  localStorage.setItem(S3_PAGE_KEY, String(n));
+  void loadObjects();
+}
 
 function enterPrefix(p: string) {
   prefixParts.value.push(p);
@@ -433,7 +448,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
     </EmptyState>
   </div>
 
-  <div v-else class="view">
+  <div v-else class="view" :style="{ '--list-w': `${listWidth}px` }">
     <aside class="view__list">
       <header class="list-head">
         <ConnSwitcher service="s3" />
@@ -451,7 +466,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
           :class="{ 'is-active': b.name === currentBucket }"
           @click="selectBucket(b.name)"
         >
-          <span class="list-row__label">{{ b.name }}</span>
+          <span class="list-row__label" :title="b.name">{{ b.name }}</span>
           <span class="row-tail">
             <AppIconButton
               icon="more"
@@ -464,6 +479,13 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
         </div>
       </div>
     </aside>
+    <div
+      class="view__resizer"
+      :class="{ 'is-dragging': resizingList }"
+      title="拖拽调整侧边栏宽度，双击重置"
+      @pointerdown="onResizeStart"
+      @dblclick="resetWidth"
+    />
 
     <main class="view__detail">
       <template v-if="currentBucket">
@@ -543,10 +565,18 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
           </template>
         </AppTable>
 
-        <footer v-if="canPrev || canNext" class="pager">
-          <AppIconButton icon="arrowLeft" label="上一页" size="sm" :disabled="!canPrev" @click="prevPage" />
-          <AppIconButton icon="arrowRight" label="下一页" size="sm" :disabled="!canNext" @click="nextPage" />
-        </footer>
+        <TablePagination
+          :page-size="pageSize"
+          :page-size-options="PAGE_SIZES"
+          :page="tokenStack.length + 1"
+          :row-count="rows.length"
+          :can-prev="canPrev"
+          :can-next="canNext"
+          :loading="loading"
+          @update:page-size="onPageSizeChange"
+          @prev="prevPage"
+          @next="nextPage"
+        />
       </template>
 
       <div v-else class="detail-empty">

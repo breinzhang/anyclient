@@ -139,21 +139,24 @@ type Store struct {
 	path string
 }
 
-// NewStore returns a store rooted at <UserConfigDir>/localdevtool/config.json.
-// A config left behind by the former "awstool" directory is adopted once.
+// NewStore returns a store rooted at <UserConfigDir>/anyclient/config.json.
+// A config left behind by the former "localdevtool" or "awstool" directory is adopted once.
 func NewStore() (*Store, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dir, "localdevtool", "config.json")
-	legacy := filepath.Join(dir, "awstool", "config.json")
+	path := filepath.Join(dir, "anyclient", "config.json")
 	if _, err := os.Stat(path); errors.Is(err, os.ErrNotExist) {
-		if data, err := os.ReadFile(legacy); err == nil {
-			if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
-				if err := os.WriteFile(path, data, 0o600); err == nil {
-					_ = os.Remove(legacy)
-					_ = os.Remove(filepath.Dir(legacy))
+		for _, legacyName := range []string{"localdevtool", "awstool"} {
+			legacy := filepath.Join(dir, legacyName, "config.json")
+			if data, err := os.ReadFile(legacy); err == nil {
+				if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+					if err := os.WriteFile(path, data, 0o600); err == nil {
+						_ = os.Remove(legacy)
+						_ = os.Remove(filepath.Dir(legacy))
+						break
+					}
 				}
 			}
 		}

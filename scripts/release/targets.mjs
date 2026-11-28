@@ -6,11 +6,7 @@ import { APP_NAME } from "./common.mjs";
 
 export const TARGETS = [
   { target: "macos-arm64", os: "darwin", arch: "arm64", npmOs: "darwin", npmCpu: "arm64" },
-  { target: "macos-x64", os: "darwin", arch: "amd64", npmOs: "darwin", npmCpu: "x64" },
-  { target: "linux-x64", os: "linux", arch: "amd64", npmOs: "linux", npmCpu: "x64" },
-  { target: "linux-arm64", os: "linux", arch: "arm64", npmOs: "linux", npmCpu: "arm64" },
   { target: "windows-x64", os: "windows", arch: "amd64", npmOs: "win32", npmCpu: "x64" },
-  { target: "windows-arm64", os: "windows", arch: "arm64", npmOs: "win32", npmCpu: "arm64" },
 ];
 for (const t of TARGETS) t.npm = `${t.npmOs}-${t.npmCpu}`;
 
@@ -26,14 +22,9 @@ export function findTarget(name) {
 // Files uploaded to the GitHub Release for a target, all under dist/<target>/.
 export function releaseAssets(t, version) {
   const stem = `${APP_NAME}-${version}-${t.target}`;
-  switch (t.os) {
-    case "darwin":
-      return [`${stem}.dmg`, `${stem}.zip`];
-    case "windows":
-      return [`${stem}-setup.exe`, `${stem}-portable.zip`];
-    default:
-      return [`${stem}.deb`, `${stem}.rpm`];
-  }
+  if (t.os === "darwin") return [`${stem}.dmg`, `${stem}.zip`];
+  if (t.os === "windows") return [`${stem}-setup.exe`, `${stem}-portable.zip`];
+  throw new Error(`unsupported OS "${t.os}"`);
 }
 
 // The prebuilt program shipped inside the npm platform package: where it is
@@ -42,5 +33,5 @@ export function payload(t, version) {
   const stem = `${APP_NAME}-${version}-${t.target}`;
   if (t.os === "darwin") return { source: `${stem}.zip`, file: `${APP_NAME}.app.zip` };
   if (t.os === "windows") return { source: `payload/${APP_NAME}.exe`, file: `${APP_NAME}.exe` };
-  return { source: "payload/localdevtool", file: "localdevtool" };
+  throw new Error(`unsupported OS "${t.os}"`);
 }

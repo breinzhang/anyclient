@@ -76,7 +76,7 @@
 
 .view {
   display: grid;
-  grid-template-columns: 320px minmax(0, 1fr);
+  grid-template-columns: var(--list-w, 300px) 6px minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   min-height: 0;
@@ -85,15 +85,46 @@
 .view__list {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  padding: var(--s6) 0 var(--s6) var(--s5);
+  padding: var(--s6) var(--s2) var(--s6) var(--s4);
+}
+
+.view__resizer {
+  position: relative;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.view__resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 1px;
+  transform: translateX(-50%);
+  background: var(--hairline);
+  transition:
+    width var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
+}
+
+.view__resizer:hover::after,
+.view__resizer.is-dragging::after {
+  width: 2px;
+  background: var(--accent);
 }
 
 .view__detail {
   display: flex;
   flex-direction: column;
+  min-width: 0;
   min-height: 0;
-  padding: var(--s6) var(--s8) var(--s6) var(--s12);
+  padding: var(--s6) var(--s8);
 }
 
 .list-head {

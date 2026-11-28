@@ -14,7 +14,7 @@ import (
 const (
 	lsProfile = "ls-test"
 	lsURL     = "http://localhost:4566"
-	table     = "localdevtool-itest"
+	table     = "anyclient-itest"
 )
 
 func localStackUp(t *testing.T) *profile.Store {
@@ -118,7 +118,7 @@ func TestLocalStackLifecycle(t *testing.T) {
 	}
 
 	// Query on base table.
-	qr, err := svc.QueryItems(lsProfile, table, "", "id", "S", "rich", "", "", "", "", "", 10, "")
+	qr, err := svc.QueryItems(lsProfile, table, "", "id", "S", "rich", "", "", "", "", "", nil, 10, "")
 	if err != nil {
 		t.Fatalf("QueryItems: %v", err)
 	}
@@ -126,7 +126,7 @@ func TestLocalStackLifecycle(t *testing.T) {
 		t.Fatalf("query count = %d", qr.Count)
 	}
 	// Query the GSI.
-	qr, err = svc.QueryItems(lsProfile, table, "byOwner", "owner", "S", "team1", "", "", "", "", "", 10, "")
+	qr, err = svc.QueryItems(lsProfile, table, "byOwner", "owner", "S", "team1", "", "", "", "", "", nil, 10, "")
 	if err != nil {
 		t.Fatalf("QueryItems GSI: %v", err)
 	}
@@ -135,14 +135,14 @@ func TestLocalStackLifecycle(t *testing.T) {
 	}
 
 	// Scan pagination.
-	sr, err := svc.ScanItems(lsProfile, table, 1, "")
+	sr, err := svc.ScanItems(lsProfile, table, "", nil, 1, "")
 	if err != nil {
 		t.Fatalf("ScanItems: %v", err)
 	}
 	if sr.Count != 1 || sr.NextToken == "" {
 		t.Fatalf("page1 = %+v", sr)
 	}
-	sr2, err := svc.ScanItems(lsProfile, table, 1, sr.NextToken)
+	sr2, err := svc.ScanItems(lsProfile, table, "", nil, 1, sr.NextToken)
 	if err != nil {
 		t.Fatalf("ScanItems page2: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestLocalStackLifecycle(t *testing.T) {
 	seen := 0
 	token := ""
 	for {
-		page, err := svc.ScanItems(lsProfile, table, 500, token)
+		page, err := svc.ScanItems(lsProfile, table, "", nil, 500, token)
 		if err != nil {
 			t.Fatalf("Scan bulk: %v", err)
 		}

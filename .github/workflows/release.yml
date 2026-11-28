@@ -1,15 +1,15 @@
 name: Release
 
-# Pushing a v* tag publishes LocalDevTool to GitHub Releases, npm and Homebrew.
+# Pushing a v* tag publishes anyclient to GitHub Releases and npm.
 # A manual run only builds and attaches the distribution for inspection, unless
-# "Publish" is ticked. See docs/RELEASING.md for the one-time setup.
+# "Publish" is ticked. Supported targets: macOS Apple Silicon (arm64) and Windows amd64 (x64).
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
     inputs:
       publish:
-        description: "Publish to GitHub Releases, npm and Homebrew. Unticked: build only."
+        description: "Publish to GitHub Releases and npm. Unticked: build only."
         type: boolean
         default: false
 
@@ -43,8 +43,6 @@ jobs:
         env:
           PUBLISH: ${{ inputs.publish }}
           NPM_SCOPE: ${{ vars.NPM_SCOPE }}
-          HOMEBREW_TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY }}
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
         run: node scripts/release/plan.mjs
 
   build:
@@ -55,11 +53,7 @@ jobs:
       matrix:
         include:
           - { target: macos-arm64, os: macos, runner: macos-latest }
-          - { target: macos-x64, os: macos, runner: macos-latest }
-          - { target: linux-x64, os: linux, runner: ubuntu-latest }
-          - { target: linux-arm64, os: linux, runner: ubuntu-latest }
           - { target: windows-x64, os: windows, runner: windows-latest }
-          - { target: windows-arm64, os: windows, runner: windows-latest }
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -106,7 +100,7 @@ jobs:
   assemble:
     name: Assemble
     needs: build
-    runs-on: ubuntu-latest
+    runs-on: macos-latest
     env:
       NPM_SCOPE: ${{ vars.NPM_SCOPE }}
     steps:
@@ -142,8 +136,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       NPM_SCOPE: ${{ vars.NPM_SCOPE }}
-      HOMEBREW_TAP_REPOSITORY: ${{ vars.HOMEBREW_TAP_REPOSITORY }}
-      HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -158,12 +150,10 @@ jobs:
         with:
           name: distribution
       # Order matters: npm first because a version can never be published twice,
-      # then the public release the Homebrew cask downloads from.
+      # then the public release.
       - name: Create the draft GitHub release
         run: scripts/release/release-github.sh draft "${{ needs.plan.outputs.tag }}"
       - name: Publish npm packages
         run: node scripts/release/publish-npm.mjs
       - name: Publish the GitHub release
         run: scripts/release/release-github.sh publish "${{ needs.plan.outputs.tag }}"
-      - name: Update the Homebrew tap
-        run: node scripts/release/cask.mjs push distribution/homebrew/localdevtool.rb

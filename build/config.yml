@@ -6,8 +6,8 @@ version: '3'
 # This information is used to generate the build assets.
 info:
   companyName: "brein"
-  productName: "LocalDevTool"
-  productIdentifier: "io.brein.localdevtool"
+  productName: "anyclient"
+  productIdentifier: "io.brein.anyclient"
   description: "S3 / DynamoDB / Redis visual tool for local and cloud services"
   copyright: "(c) 2026, brein"
   comments: "Cross-platform S3 / DynamoDB / Redis desktop tool"

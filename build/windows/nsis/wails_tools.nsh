@@ -1,4 +1,4 @@
-# Wails NSIS defaults for LocalDevTool. Values that a build must supply
+# Wails NSIS defaults for anyclient. Values that a build must supply
 # (binary path, install scope) are defined by build/windows/Taskfile.yml.
 
 !include "x64.nsh"
@@ -6,13 +6,13 @@
 !include "FileFunc.nsh"
 
 !ifndef INFO_PROJECTNAME
-    !define INFO_PROJECTNAME "localdevtool"
+    !define INFO_PROJECTNAME "anyclient"
 !endif
 !ifndef INFO_COMPANYNAME
     !define INFO_COMPANYNAME "brein"
 !endif
 !ifndef INFO_PRODUCTNAME
-    !define INFO_PRODUCTNAME "LocalDevTool"
+    !define INFO_PRODUCTNAME "anyclient"
 !endif
 # Kept in sync with build/config.yml by scripts/release-version.mjs
 !ifndef INFO_PRODUCTVERSION

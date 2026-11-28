@@ -147,27 +147,34 @@ func TestLegacyMigration(t *testing.T) {
 }
 
 func TestNewStoreAdoptsLegacyDir(t *testing.T) {
-	home := t.TempDir()
-	t.Setenv("HOME", home)
-	legacyDir := filepath.Join(home, "Library", "Application Support", "awstool")
-	if err := os.MkdirAll(legacyDir, 0o700); err != nil {
-		t.Fatal(err)
-	}
-	legacyData := []byte(`{"profiles":[{"name":"old","endpointURL":"http://localhost:4566","isLocalStack":true}]}`)
-	if err := os.WriteFile(filepath.Join(legacyDir, "config.json"), legacyData, 0o600); err != nil {
-		t.Fatal(err)
-	}
+	for _, legacyName := range []string{"localdevtool", "awstool"} {
+		t.Run(legacyName, func(t *testing.T) {
+			home := t.TempDir()
+			t.Setenv("HOME", home)
+			legacyDir := filepath.Join(home, "Library", "Application Support", legacyName)
+			if err := os.MkdirAll(legacyDir, 0o700); err != nil {
+				t.Fatal(err)
+			}
+			legacyData := []byte(`{"profiles":[{"name":"old","endpointURL":"http://localhost:4566","isLocalStack":true}]}`)
+			if err := os.WriteFile(filepath.Join(legacyDir, "config.json"), legacyData, 0o600); err != nil {
+				t.Fatal(err)
+			}
 
-	store, err := profile.NewStore()
-	if err != nil {
-		t.Fatal(err)
-	}
-	conns, err := store.ListDynamoDB()
-	if err != nil || len(conns) != 1 || conns[0].Name != "old" {
-		t.Fatalf("adopted conns = %v, %v", conns, err)
-	}
-	// legacy files are removed after adoption
-	if _, err := os.Stat(filepath.Join(legacyDir, "config.json")); !os.IsNotExist(err) {
-		t.Fatalf("legacy config should be gone, err = %v", err)
+			store, err := profile.NewStore()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if filepath.Base(filepath.Dir(store.Path())) != "anyclient" {
+				t.Fatalf("store path = %q, want under anyclient", store.Path())
+			}
+			conns, err := store.ListDynamoDB()
+			if err != nil || len(conns) != 1 || conns[0].Name != "old" {
+				t.Fatalf("adopted conns = %v, %v", conns, err)
+			}
+			// legacy files are removed after adoption
+			if _, err := os.Stat(filepath.Join(legacyDir, "config.json")); !os.IsNotExist(err) {
+				t.Fatalf("legacy config should be gone, err = %v", err)
+			}
+		})
 	}
 }

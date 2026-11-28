@@ -23,14 +23,26 @@ export function humanTime(ms: number): string {
 }
 
 /**
- * Redis TTL in seconds. -1 = no expiry, -2 = key missing; values above a
- * minute are rounded down to the larger unit.
+ * Redis TTL in seconds. -1 = no expiry, 0 = expired, < -1 = key missing.
+ * Shows exact second countdowns under 24 hours so live ticks remain visible.
  */
 export function fmtTTL(ttl: number): string {
   if (ttl === -1) return "∞";
+  if (ttl === 0) return "已过期";
   if (ttl < 0) return "";
-  if (ttl >= 86400) return `${Math.floor(ttl / 86400)}d`;
-  if (ttl >= 3600) return `${Math.floor(ttl / 3600)}h`;
-  if (ttl >= 60) return `${Math.floor(ttl / 60)}m`;
-  return `${ttl}s`;
+  if (ttl < 60) return `${ttl}s`;
+  if (ttl < 3600) {
+    const m = Math.floor(ttl / 60);
+    const s = ttl % 60;
+    return `${m}m${String(s).padStart(2, "0")}s`;
+  }
+  if (ttl < 86400) {
+    const h = Math.floor(ttl / 3600);
+    const m = Math.floor((ttl % 3600) / 60);
+    const s = ttl % 60;
+    return `${h}h${String(m).padStart(2, "0")}m${String(s).padStart(2, "0")}s`;
+  }
+  const d = Math.floor(ttl / 86400);
+  const h = Math.floor((ttl % 86400) / 3600);
+  return h > 0 ? `${d}d${h}h` : `${d}d`;
 }

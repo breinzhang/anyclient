@@ -24,6 +24,7 @@ const emit = defineEmits<{
   (e: "update:modelValue", v: number | null): void;
   (e: "enter", ev: KeyboardEvent): void;
   (e: "blur", ev: FocusEvent): void;
+  (e: "focus", ev: FocusEvent): void;
 }>();
 
 const el = ref<HTMLInputElement | null>(null);
@@ -90,6 +91,7 @@ defineExpose({ focus });
     spellcheck="false"
     autocomplete="off"
     @input="onInput(($event.target as HTMLInputElement).value)"
+    @focus="emit('focus', $event)"
     @blur="commit(($event.target as HTMLInputElement).value); emit('blur', $event)"
     @keydown.enter="$emit('enter', $event)"
     @keydown.up.prevent="onKeydown($event, 1)"

@@ -3,9 +3,8 @@
 //
 //   distribution/github/      assets for the GitHub Release, plus SHA256SUMS.txt
 //   distribution/npm/         packed npm tarballs (platform packages, then the launcher) and packages.json
-//   distribution/homebrew/    the rendered Homebrew cask
 //
-//   node scripts/release/assemble.mjs                   all six targets
+//   node scripts/release/assemble.mjs                   all supported targets
 //   node scripts/release/assemble.mjs macos-arm64 ...   only these, for a local dry run
 import { cpSync, existsSync, mkdirSync, renameSync, rmSync } from "node:fs";
 import path from "node:path";
@@ -27,13 +26,12 @@ import {
   writeJson,
   writeText,
 } from "./common.mjs";
-import { renderCask } from "./cask.mjs";
 import { findTarget, payload, releaseAssets, TARGETS } from "./targets.mjs";
 import { checkVersion } from "./version.mjs";
 
 const LICENSE = path.join(ROOT, "LICENSE");
 const PLATFORM_TEMPLATE = path.join(ROOT, "packaging/npm/platform/package.json");
-const LAUNCHER_TEMPLATE = path.join(ROOT, "packaging/npm/localdevtool");
+const LAUNCHER_TEMPLATE = path.join(ROOT, "packaging/npm/anyclient");
 
 // Packs a staging directory. npm runs inside it so that no path is parsed as
 // a registry or git spec.
@@ -51,13 +49,11 @@ function main(argv) {
 
   const github = path.join(DISTRIBUTION, "github");
   const npmDir = path.join(DISTRIBUTION, "npm");
-  const homebrew = path.join(DISTRIBUTION, "homebrew");
   for (const dir of [DISTRIBUTION, PACKAGES]) rmSync(dir, { recursive: true, force: true });
-  for (const dir of [github, npmDir, homebrew, PACKAGES]) mkdirSync(dir, { recursive: true });
+  for (const dir of [github, npmDir, PACKAGES]) mkdirSync(dir, { recursive: true });
 
   // GitHub Release assets, in a stable order, and their checksums.
   const checksums = [];
-  const zipChecksums = {};
   for (const t of targets) {
     for (const asset of releaseAssets(t, version)) {
       const source = path.join(ROOT, "dist", t.target, asset);
@@ -66,7 +62,6 @@ function main(argv) {
       }
       copy(source, path.join(github, asset));
       checksums.push([asset, sha256(source)]);
-      if (t.os === "darwin" && asset.endsWith(".zip")) zipChecksums[t.target] = sha256(source);
     }
   }
   checksums.sort(([a], [b]) => a.localeCompare(b));
@@ -88,7 +83,7 @@ function main(argv) {
     writeText(
       path.join(dir, "README.md"),
       `# ${scope}/${PACKAGE_NAME}-${t.npm}\n\n` +
-        `Prebuilt LocalDevTool for ${t.npm}, used by [${scope}/${PACKAGE_NAME}](${repositoryUrl()}). ` +
+        `Prebuilt ${APP_NAME} for ${t.npm}, used by [${scope}/${PACKAGE_NAME}](${repositoryUrl()}). ` +
         "It is installed automatically as an optional dependency; install the main package instead.\n",
     );
     manifest.push(pack(dir));
@@ -104,15 +99,9 @@ function main(argv) {
   manifest.push(pack(launcher));
   writeJson(path.join(npmDir, "packages.json"), manifest);
 
-  // Homebrew cask. A partial run without both macOS targets cannot render it.
-  if (targets.some((t) => t.os === "darwin")) {
-    writeText(path.join(homebrew, "localdevtool.rb"), renderCask({ version, checksums: zipChecksums }));
-  }
-
   log(`assembled ${APP_NAME} ${version} (${repositoryUrl()}) into distribution/`);
   for (const asset of [...checksums.map(([name]) => name), "SHA256SUMS.txt"]) log(`  github/${asset}`);
   for (const entry of manifest) log(`  npm/${entry.file}`);
-  if (targets.some((t) => t.os === "darwin")) log("  homebrew/localdevtool.rb");
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

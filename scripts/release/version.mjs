@@ -2,7 +2,7 @@
 // Keep the version in every build-metadata file in sync and cut the release's
 // section out of CHANGELOG.md. build/config.yml is the source of truth for the
 // other files, which embed the same string for the macOS bundle, the Windows
-// version resource, the NSIS installer and the nfpm packages.
+// version resource and the NSIS installer.
 //
 //   node scripts/release/version.mjs 0.1.1       set the version everywhere
 //   node scripts/release/version.mjs --check     verify the files agree, print the version
@@ -37,7 +37,6 @@ const FIELDS = [
     label: "assemblyIdentity version",
     pattern: /^(\s*<assemblyIdentity type="win32" name="[^"]+" version=")([^"]+)(")/m,
   },
-  { file: "build/linux/nfpm/nfpm.yaml", label: "version", pattern: /^(version:\s*")([^"]+)(")/gm },
 ];
 const SOURCE_OF_TRUTH = FIELDS[0];
 

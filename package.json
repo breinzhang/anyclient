@@ -1,7 +1,7 @@
 {
-  "name": "localdevtool",
+  "name": "anyclient",
   "private": true,
-  "description": "Release tooling for LocalDevTool. It has no dependencies; the application itself is Go (main.go) and Vue (frontend/).",
+  "description": "Release tooling for anyclient. It has no dependencies; the application itself is Go (main.go) and Vue (frontend/).",
   "license": "Apache-2.0",
   "engines": {
     "node": ">=18"

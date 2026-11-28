@@ -8,27 +8,27 @@
         AllowPromptForPassword="false">
     </Settings>
     <Installer
-        Path="localdevtool"
+        Path="anyclient"
         Arguments=""
-        InstallLocation="C:\Program Files\My Company\My Product">
+        InstallLocation="C:\Program Files\brein\anyclient">
     </Installer>
     <PackageInformation
-        PackageName="My Product"
-        PackageDisplayName="My Product"
-        PublisherName="CN=My Company"
-        PublisherDisplayName="My Company"
+        PackageName="anyclient"
+        PackageDisplayName="anyclient"
+        PublisherName="CN=brein"
+        PublisherDisplayName="brein"
         Version="0.1.0.0"
-        PackageDescription="LocalDevTool application">
+        PackageDescription="anyclient application">
         <Capabilities>
             <Capability Name="runFullTrust" />
             
         </Capabilities>
         <Applications>
             <Application
-                Id="com.example.localdevtool"
-                Description="LocalDevTool application"
-                DisplayName="My Product"
-                ExecutableName="localdevtool"
+                Id="io.brein.anyclient"
+                Description="anyclient application"
+                DisplayName="anyclient"
+                ExecutableName="anyclient.exe"
                 EntryPoint="Windows.FullTrustApplication">
                 
             </Application>
@@ -41,13 +41,13 @@
         </Dependencies>
         <Properties>
             <Framework>false</Framework>
-            <DisplayName>My Product</DisplayName>
-            <PublisherDisplayName>My Company</PublisherDisplayName>
-            <Description>LocalDevTool application</Description>
+            <DisplayName>anyclient</DisplayName>
+            <PublisherDisplayName>brein</PublisherDisplayName>
+            <Description>anyclient application</Description>
             <Logo>Assets\AppIcon.png</Logo>
         </Properties>
     </PackageInformation>
-    <SaveLocation PackagePath="localdevtool.msix" />
+    <SaveLocation PackagePath="anyclient.msix" />
     <PackageIntegrity>
         <CertificatePath></CertificatePath>
     </PackageIntegrity>

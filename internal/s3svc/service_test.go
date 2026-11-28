@@ -16,7 +16,7 @@ import (
 const (
 	lsProfile = "ls-test"
 	lsURL     = "http://localhost:4566"
-	bucket    = "localdevtool-itest-bucket"
+	bucket    = "anyclient-itest-bucket"
 )
 
 func localStackUp(t *testing.T) *profile.Store {

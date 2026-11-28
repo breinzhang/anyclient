@@ -40,7 +40,7 @@ func main() {
 	}
 
 	app := application.New(application.Options{
-		Name:        "LocalDevTool",
+		Name:        "anyclient",
 		Description: "S3 / DynamoDB / Redis visual tool for local and cloud services",
 		Transport:   transport,
 		Services: []application.Service{
@@ -59,7 +59,7 @@ func main() {
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:            "LocalDevTool",
+		Title:            "anyclient",
 		Width:            1280,
 		Height:           820,
 		// The UI is light by default; paint the same colour before the webview

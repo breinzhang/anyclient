@@ -44,8 +44,8 @@ body:
   - type: input
     id: version
     attributes:
-      label: LocalDevTool version / 版本
-      description: The release tag, or the output of `localdevtool --version`. / Release 标签，或 `localdevtool --version` 的输出。
+      label: anyclient version / 版本
+      description: The release tag, or the output of `anyclient --version`. / Release 标签，或 `anyclient --version` 的输出。
     validations:
       required: true
   - type: dropdown
@@ -53,7 +53,6 @@ body:
     attributes:
       label: How was it installed? / 安装方式
       options:
-        - Homebrew
         - npm
         - GitHub Releases
         - Built from source / 自行构建
@@ -63,7 +62,7 @@ body:
     id: os
     attributes:
       label: Operating system / 操作系统
-      placeholder: macOS 15.1, Windows 11 23H2, Ubuntu 24.04
+      placeholder: macOS 15.1 (Apple Silicon), Windows 11 23H2 (x64)
     validations:
       required: true
   - type: input

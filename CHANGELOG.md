@@ -36,5 +36,5 @@ First public release.
 - Installers for macOS (DMG), Windows (NSIS) and Linux (deb/rpm), an npm
   launcher with per-platform packages, and a Homebrew cask.
 
-[Unreleased]: https://github.com/breinzhang/awstool/compare/v0.1.0...HEAD
-[0.1.0]: https://github.com/breinzhang/awstool/releases/tag/v0.1.0
+[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/breinzhang/anyclient/releases/tag/v0.1.0

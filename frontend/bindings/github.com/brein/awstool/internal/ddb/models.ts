@@ -44,6 +44,36 @@ export interface ConnTestResult {
 }
 
 /**
+ * FilterCondition describes one DynamoDB FilterExpression predicate.
+ */
+export interface FilterCondition {
+    /**
+     * attribute name (dot-separated paths supported)
+     */
+    "attr": string;
+
+    /**
+     * S | N | BOOL | NULL | B
+     */
+    "type": string;
+
+    /**
+     * = | <> | < | <= | > | >= | between | begins_with | contains | not_contains | exists | not_exists
+     */
+    "op": string;
+
+    /**
+     * primary operand (ignored for exists / not_exists / NULL)
+     */
+    "value": string;
+
+    /**
+     * upper bound for between
+     */
+    "value2": string;
+}
+
+/**
  * GsiSpec is the create-table payload for one GSI.
  */
 export interface GsiSpec {
