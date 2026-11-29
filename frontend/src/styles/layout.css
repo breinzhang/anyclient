@@ -1,7 +1,8 @@
-/* Shell and the shared three-column view scaffold (rail · list · detail). */
+/* Shell and the shared view scaffold (topbar · main (list · detail) · statusbar). */
 
 .app {
   display: flex;
+  flex-direction: column;
   height: 100%;
   background: var(--bg);
 }
@@ -13,54 +14,72 @@
   display: flex;
 }
 
-/* --- rail ------------------------------------------------------------------ */
+/* --- topbar & tabs --------------------------------------------------------- */
 
-.rail {
+.topbar {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   flex: none;
-  width: 200px;
-  padding: var(--s5) var(--s3);
+  padding: var(--s2) var(--s4);
   background: var(--bg-sidebar);
+  border-bottom: 1px solid var(--hairline);
 }
 
-.rail__nav {
+.tabs {
   display: flex;
-  flex-direction: column;
+  align-items: center;
   gap: var(--s1);
 }
 
-.rail__item {
-  display: flex;
+.tabs__item {
+  display: inline-flex;
   align-items: center;
-  gap: var(--s3);
-  width: 100%;
-  height: var(--control-h);
+  gap: var(--s2);
+  height: var(--control-h-sm);
   padding: 0 var(--s3);
-  border-radius: var(--r-md);
+  border-radius: var(--r-sm);
   font-size: 14px;
   font-weight: 400;
   color: var(--text-2);
-  text-align: left;
+  white-space: nowrap;
   transition:
     background-color var(--dur-fast) var(--ease),
-    color var(--dur-fast) var(--ease);
+    color var(--dur-fast) var(--ease),
+    box-shadow var(--dur-fast) var(--ease);
 }
 
-.rail__item:hover {
+.tabs__item:hover {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.rail__item.is-active {
-  background: var(--bg-active);
+.tabs__item.is-active {
+  background: var(--bg);
   color: var(--text);
   font-weight: 500;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
-.rail__foot {
-  margin-top: auto;
-  padding-left: var(--s1);
+html.dark .tabs__item.is-active {
+  background: var(--bg-active);
+  box-shadow: none;
+}
+
+/* --- statusbar ------------------------------------------------------------- */
+
+.statusbar {
+  display: flex;
+  align-items: center;
+  flex: none;
+  height: 40px;
+  padding: 0 var(--s3);
+  background: var(--bg-sidebar);
+  border-top: 1px solid var(--hairline);
+}
+
+.statusbar__spacer {
+  flex: 1;
+  min-width: 0;
 }
 
 /* --- view scaffold --------------------------------------------------------- */
@@ -76,10 +95,14 @@
 
 .view {
   display: grid;
-  grid-template-columns: var(--list-w, 300px) 6px minmax(0, 1fr);
+  grid-template-columns: var(--list-w, 304px) var(--s2) minmax(0, 1fr);
   width: 100%;
   min-width: 0;
   min-height: 0;
+}
+
+.view.is-list-collapsed {
+  grid-template-columns: minmax(0, 1fr);
 }
 
 .view__list {
@@ -87,12 +110,12 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: var(--s6) var(--s2) var(--s6) var(--s4);
+  padding: var(--s6) var(--s2) var(--s6) var(--s5);
 }
 
 .view__resizer {
   position: relative;
-  width: 6px;
+  width: var(--s2);
   height: 100%;
   cursor: col-resize;
   touch-action: none;
@@ -105,12 +128,10 @@
   top: 0;
   bottom: 0;
   left: 50%;
-  width: 1px;
+  width: 2px;
   transform: translateX(-50%);
-  background: var(--hairline);
-  transition:
-    width var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease);
+  background: transparent;
+  transition: background-color var(--dur-fast) var(--ease);
 }
 
 .view__resizer:hover::after,
@@ -124,22 +145,23 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  padding: var(--s6) var(--s8);
+  padding: var(--s6) var(--s12);
 }
 
 .list-head {
   display: flex;
   align-items: center;
-  gap: var(--s1);
+  gap: var(--s2);
   flex: none;
   height: var(--control-h);
-  padding: 0 var(--s4);
-  margin-bottom: var(--s4);
+  padding: 0 var(--s3);
+  margin-bottom: var(--s5);
 }
 
 /* Head controls that only matter once the list is the region of interest. */
 .view__list:hover .list-head .reveal,
-.view__list:focus-within .list-head .reveal {
+.view__list:focus-within .list-head .reveal,
+.view__list.is-active-region .list-head .reveal {
   opacity: 1;
   pointer-events: auto;
 }
@@ -148,7 +170,7 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 0 var(--s4);
+  padding: 0 var(--s3);
 }
 
 .list-row {
@@ -204,8 +226,14 @@
 }
 
 .reveal-host:hover .row-tail__meta,
-.reveal-host:focus-within .row-tail__meta {
+.reveal-host:focus-within .row-tail__meta,
+.reveal-host.is-menu-open .row-tail__meta {
   opacity: 0;
+}
+
+.reveal-host.is-menu-open .reveal {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .row-tail .reveal {
@@ -218,7 +246,7 @@
   gap: var(--s3);
   flex: none;
   min-height: var(--control-h);
-  margin-bottom: var(--s4);
+  margin-bottom: var(--s6);
 }
 
 .detail-head__title {

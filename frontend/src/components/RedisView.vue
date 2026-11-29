@@ -15,15 +15,18 @@ import ConnSwitcher from "./ConnSwitcher.vue";
 import HashEditor from "./HashEditor.vue";
 import ZSetEditor from "./ZSetEditor.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
+import { useRegionReveal } from "../lib/useRegionReveal";
 import { useSplitWidth } from "../lib/useSplitWidth";
 import { copyText } from "../lib/clipboard";
 import { toast, confirm, prompt } from "../lib/feedback";
 import { fmtTTL, humanSize } from "../lib/format";
-import { activeRedisConn, errMsg, openConnModal } from "../lib/state";
+import { activeRedisConn, errMsg, openConnModal, sidebarOpen } from "../lib/state";
 import * as Redis from "../../bindings/github.com/brein/awstool/internal/redissvc/service";
 import type { KeyInfo, KeyValue, RedisInfo, StreamEntry, ZItem } from "../../bindings/github.com/brein/awstool/internal/redissvc/models";
 
-const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("redis", 320);
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("redis", 304);
+const listReveal = useRegionReveal();
+const detailReveal = useRegionReveal();
 const connName = computed(() => activeRedisConn.value?.name ?? "");
 
 // ------------------------------------------------------------- overview
@@ -222,7 +225,7 @@ async function fitValBoxHeight(resetWidth = false) {
   const natural = ta.scrollHeight + 8;
   ta.style.height = prev;
   const top = box.getBoundingClientRect().top;
-  const maxH = Math.max(180, window.innerHeight - top - 28);
+  const maxH = Math.max(180, window.innerHeight - top - 64);
   valBoxHeight.value = Math.max(120, Math.min(natural, maxH));
 }
 
@@ -639,47 +642,47 @@ onUnmounted(() => {
     </EmptyState>
   </div>
 
-  <div v-else class="view" :style="{ '--list-w': `${listWidth}px` }">
-    <aside class="view__list">
+  <div v-else class="view" :class="{ 'is-list-collapsed': !sidebarOpen.redis }" :style="{ '--list-w': `${listWidth}px` }">
+    <aside v-show="sidebarOpen.redis" class="view__list" :class="{ 'is-active-region': listReveal.active.value }">
       <header class="list-head">
-        <ConnSwitcher service="redis" :summary="summary" />
-        <!-- Checking keys swaps the head's tools for the batch action. -->
         <template v-if="checked.length > 0">
-          <span class="list-head__count t-2">{{ checked.length }}</span>
+          <span class="list-row__check">
+            <AppCheckbox
+              :model-value="allKeysChecked"
+              :indeterminate="someKeysChecked"
+              :disabled="keys.length === 0"
+              label="全选"
+              @update:model-value="toggleAllKeys"
+            />
+          </span>
+          <span class="list-head__count t-2">已选 {{ checked.length }}</span>
           <AppIconButton icon="trash" label="删除选中" size="sm" @click="deleteKeys([...checked])" />
         </template>
         <template v-else>
+          <ConnSwitcher service="redis" :summary="summary" />
           <AppIconButton icon="refresh" label="刷新" size="sm" class="reveal" :loading="loadingKeys" @click="rescan" />
           <AppIconButton icon="plus" label="新建 Key" size="sm" @click="openNewKey" />
         </template>
       </header>
       <div class="list-search">
         <AppInput v-model="pattern" placeholder="pattern" aria-label="匹配 pattern" clearable @enter="scanKeys(true)">
-          <template #prefix><AppIcon name="search" :size="16" /></template>
+          <template #prefix><AppIcon name="search" /></template>
         </AppInput>
       </div>
-      <div class="list-toolbar">
-        <span class="list-row__check">
-          <AppCheckbox
-            :model-value="allKeysChecked"
-            :indeterminate="someKeysChecked"
-            :disabled="keys.length === 0"
-            label="全选"
-            @update:model-value="toggleAllKeys"
-          />
-        </span>
-        <span class="list-toolbar__count t-2">已加载 {{ keys.length }}</span>
-      </div>
-      <div class="list-body">
+      <div class="list-body" @scroll.passive="listReveal.onScroll">
         <EmptyState v-if="keys.length === 0 && !loadingKeys" icon="bolt" :title="pattern ? '没有匹配的 Key' : '没有 Key'" compact />
         <div
           v-for="k in keys"
           :key="k.name"
           class="list-row reveal-host"
-          :class="{ 'is-active': k.name === selectedKey }"
+          :class="{ 'is-active': k.name === selectedKey, 'is-menu-open': keyMenuOpen && menuKeyName === k.name }"
           @click="openKey(k.name)"
         >
-          <span class="list-row__check" @click.stop>
+          <span
+            class="list-row__check reveal"
+            :class="{ 'is-visible': isChecked(k.name) || checked.length > 0 }"
+            @click.stop
+          >
             <AppCheckbox
               :model-value="isChecked(k.name)"
               :label="`选择 ${k.name}`"
@@ -687,7 +690,7 @@ onUnmounted(() => {
             />
           </span>
           <span class="list-row__label mono" :title="k.name">{{ k.name }}</span>
-          <span class="row-tail">
+          <span class="row-tail" @click.stop>
             <span class="row-tail__meta">
               <span>{{ k.type }}</span>
               <span class="ttl-tag" :class="{ 'is-expired': k.ttl === 0 }">{{ fmtTTL(k.ttl) }}</span>
@@ -705,6 +708,7 @@ onUnmounted(() => {
       </div>
     </aside>
     <div
+      v-show="sidebarOpen.redis"
       class="view__resizer"
       :class="{ 'is-dragging': resizingList }"
       title="拖拽调整侧边栏宽度，双击重置"
@@ -715,17 +719,18 @@ onUnmounted(() => {
     <main class="view__detail">
       <template v-if="kv">
         <header class="detail-head">
-          <div class="detail-head__key">
+          <div class="detail-head__key reveal-host">
             <h1 class="detail-head__title t-title redis-key" :title="kv.key">{{ kv.key }}</h1>
-            <AppIconButton icon="copy" label="复制 Key" size="sm" @click="copyText(kv.key, 'Key')" />
+            <AppIconButton icon="copy" label="复制 Key" size="sm" class="reveal" @click="copyText(kv.key, 'Key')" />
           </div>
           <div class="ttl-wrap">
             <span class="ttl-wrap__label t-2">TTL</span>
             <AppNumberInput
               :model-value="ttlInput"
               class="ttl"
+              bare
               :min="0"
-              placeholder="无过期"
+              placeholder="∞"
               label="TTL 秒"
               mono
               @update:model-value="onTtlInput"
@@ -739,67 +744,66 @@ onUnmounted(() => {
           <AppButton v-if="dirty" variant="primary" :loading="savingValue" @click="saveValue">保存</AppButton>
         </header>
 
-        <div class="redis-val-bar">
-          <span class="val-badge">{{ kv.type.toUpperCase() }}</span>
-          <span v-if="parsedJson !== null" class="val-badge val-badge--accent">JSON</span>
-          <span class="val-meta t-2">{{ valueMeta }}</span>
-          <div class="redis-val-bar__actions">
-            <template v-if="kv.type === 'string' && parsedJson !== null">
-              <AppButton variant="ghost" size="sm" icon="code" @click="formatJson">格式化 JSON</AppButton>
-              <AppButton variant="ghost" size="sm" @click="minifyJson">压缩</AppButton>
-            </template>
-            <AppButton variant="ghost" size="sm" icon="copy" @click="copyValue">复制 Value</AppButton>
+        <section class="redis-detail-region reveal-host" :class="{ 'is-active-region': detailReveal.active.value }">
+          <div class="redis-meta">
+            <span class="redis-meta__info t-2">{{ kv.type }} · {{ valueMeta }}</span>
+            <div class="redis-meta__actions reveal">
+              <template v-if="kv.type === 'string' && parsedJson !== null">
+                <AppIconButton icon="code" label="格式化 JSON" size="sm" @click="formatJson" />
+                <AppIconButton icon="minimize" label="压缩 JSON" size="sm" @click="minifyJson" />
+              </template>
+              <AppIconButton icon="copy" label="复制" size="sm" @click="copyValue" />
+            </div>
           </div>
-        </div>
 
-        <div class="redis-editor">
-          <div
-            v-if="kv.type === 'string' || kv.type === 'list' || kv.type === 'set'"
-            ref="valBoxRef"
-            class="redis-val-box"
-            :style="{
-              height: valBoxHeight ? `${valBoxHeight}px` : undefined,
-              width: valBoxWidth ? `${valBoxWidth}px` : '100%',
-            }"
-          >
-            <textarea
-              v-if="kv.type === 'string'"
-              ref="valTextareaRef"
-              v-model="strEdit"
-              class="redis-val-textarea mono"
-              aria-label="值"
-              spellcheck="false"
-            />
-            <textarea
-              v-else
-              ref="valTextareaRef"
-              v-model="linesEdit"
-              class="redis-val-textarea mono"
-              aria-label="元素"
-              spellcheck="false"
-            />
+          <div class="redis-editor" @scroll.passive="detailReveal.onScroll">
             <div
-              class="redis-val-box__handle"
-              title="拖拽调整高度与宽度，双击自适应高度"
-              @pointerdown="onValResizeStart"
-              @dblclick="fitValBoxHeight(true)"
+              v-if="kv.type === 'string' || kv.type === 'list' || kv.type === 'set'"
+              ref="valBoxRef"
+              class="redis-val-box"
+              :style="{
+                height: valBoxHeight ? `${valBoxHeight}px` : undefined,
+                width: valBoxWidth ? `${valBoxWidth}px` : '100%',
+              }"
             >
-              <svg width="14" height="14" viewBox="0 0 14 14" aria-hidden="true">
-                <path d="M12 4L4 12M12 8L8 12" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" />
-              </svg>
+              <textarea
+                v-if="kv.type === 'string'"
+                ref="valTextareaRef"
+                v-model="strEdit"
+                class="redis-val-textarea mono"
+                aria-label="值"
+                spellcheck="false"
+              />
+              <textarea
+                v-else
+                ref="valTextareaRef"
+                v-model="linesEdit"
+                class="redis-val-textarea mono"
+                aria-label="元素"
+                spellcheck="false"
+              />
+              <div
+                class="redis-val-box__handle reveal"
+                :class="{ 'is-visible': resizingVal }"
+                title="拖拽调整高度与宽度，双击自适应高度"
+                @pointerdown="onValResizeStart"
+                @dblclick="fitValBoxHeight(true)"
+              >
+                <AppIcon name="resizeHandle" />
+              </div>
             </div>
-          </div>
-          <HashEditor v-else-if="kv.type === 'hash'" v-model="hashRows" class="redis-editor__rows" />
-          <ZSetEditor v-else-if="kv.type === 'zset'" v-model="zsetRows" class="redis-editor__rows" />
-          <div v-else-if="kv.type === 'stream'" class="stream selectable">
-            <div v-for="e in kv.stream ?? []" :key="e.id" class="stream__row">
-              <span class="stream__id mono t-2">{{ e.id }}</span>
-              <span class="stream__fields mono">{{ JSON.stringify(e.fields) }}</span>
+            <HashEditor v-else-if="kv.type === 'hash'" v-model="hashRows" class="redis-editor__rows" />
+            <ZSetEditor v-else-if="kv.type === 'zset'" v-model="zsetRows" class="redis-editor__rows" />
+            <div v-else-if="kv.type === 'stream'" class="stream selectable">
+              <div v-for="e in kv.stream ?? []" :key="e.id" class="stream__row">
+                <span class="stream__id mono t-2">{{ e.id }}</span>
+                <span class="stream__fields mono">{{ JSON.stringify(e.fields) }}</span>
+              </div>
+              <p v-if="(kv.stream ?? []).length === 0" class="t-2">没有记录</p>
             </div>
-            <p v-if="(kv.stream ?? []).length === 0" class="t-2">没有记录</p>
+            <EmptyState v-else icon="bolt" title="该类型不支持编辑" />
           </div>
-          <EmptyState v-else icon="bolt" title="该类型不支持编辑" />
-        </div>
+        </section>
       </template>
 
       <div v-else class="detail-empty">
@@ -826,28 +830,28 @@ onUnmounted(() => {
           <AppNumberInput v-model="newTTL" :min="0" placeholder="可选" label="TTL 秒" :disabled="newSaving" />
         </AppField>
       </div>
-      <div class="nk__value">
-        <AppInput
-          v-if="newType === 'string'"
-          v-model="newStr"
-          type="textarea"
-          :rows="8"
-          mono
-          placeholder="值"
-          aria-label="值"
-          :disabled="newSaving"
-        />
-        <HashEditor v-else-if="newType === 'hash'" v-model="newHash" :disabled="newSaving" />
-        <AppInput
-          v-else-if="newType === 'list' || newType === 'set'"
-          v-model="newLines"
-          type="textarea"
-          :rows="8"
-          mono
-          placeholder="每行一个元素"
-          aria-label="元素"
-          :disabled="newSaving"
-        />
+      <AppInput
+        v-if="newType === 'string'"
+        v-model="newStr"
+        type="textarea"
+        :rows="8"
+        mono
+        placeholder="值"
+        aria-label="值"
+        :disabled="newSaving"
+      />
+      <AppInput
+        v-else-if="newType === 'list' || newType === 'set'"
+        v-model="newLines"
+        type="textarea"
+        :rows="8"
+        mono
+        placeholder="每行一个元素"
+        aria-label="元素"
+        :disabled="newSaving"
+      />
+      <div v-else class="nk__value">
+        <HashEditor v-if="newType === 'hash'" v-model="newHash" :disabled="newSaving" />
         <ZSetEditor v-else-if="newType === 'zset'" v-model="newZset" :disabled="newSaving" />
         <div v-else-if="newType === 'stream'" class="kv-rows">
           <div v-for="(e, i) in newStream" :key="i" class="kv-row reveal-host">
@@ -870,32 +874,16 @@ onUnmounted(() => {
 
 <style scoped>
 .list-head__count {
-  padding-right: var(--s2);
+  flex: 1;
+  min-width: 0;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
 }
 
 .list-search {
   flex: none;
-  padding: 0 var(--s4);
-  margin-bottom: var(--s2);
-}
-
-.list-toolbar {
-  display: flex;
-  align-items: center;
-  gap: var(--s3);
-  flex: none;
-  height: 36px;
-  padding: 0 calc(var(--s4) + var(--s3));
-  margin-bottom: var(--s1);
-  border-bottom: 1px solid var(--hairline);
-}
-
-.list-toolbar__count {
-  flex: 1;
-  min-width: 0;
-  font-size: 12.5px;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
+  padding: 0 var(--s3);
+  margin-bottom: var(--s4);
 }
 
 .list-row__check {
@@ -963,7 +951,7 @@ onUnmounted(() => {
 }
 
 .ttl-wrap__label {
-  font-size: 12.5px;
+  font-size: 14px;
   font-weight: 500;
 }
 
@@ -972,41 +960,28 @@ onUnmounted(() => {
   flex: none;
 }
 
-.redis-val-bar {
+.redis-detail-region {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.redis-meta {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s3);
   flex: none;
-  min-height: 36px;
-  padding: 0 0 var(--s2);
-  border-bottom: 1px solid var(--hairline);
-  margin-bottom: var(--s3);
+  min-height: var(--control-h-sm);
+  margin-bottom: var(--s4);
 }
 
-.val-badge {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 var(--s2);
-  border-radius: var(--r-sm);
-  background: var(--bg-fill);
-  color: var(--text-2);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-}
-
-.val-badge--accent {
-  background: var(--accent-soft);
-  color: var(--accent);
-}
-
-.val-meta {
-  font-size: 12.5px;
+.redis-meta__info {
+  font-size: 14px;
   font-variant-numeric: tabular-nums;
 }
 
-.redis-val-bar__actions {
+.redis-meta__actions {
   display: flex;
   align-items: center;
   gap: var(--s1);
@@ -1025,30 +1000,26 @@ onUnmounted(() => {
   min-height: 120px;
   min-width: 320px;
   max-width: 100%;
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg-field);
+  border-radius: var(--r-lg);
+  background: var(--bg-canvas);
   overflow: hidden;
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease);
+  transition: box-shadow var(--dur-fast) var(--ease);
 }
 
 .redis-val-box:focus-within {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
+  box-shadow: inset 0 0 0 1.5px var(--accent);
 }
 
 .redis-val-textarea {
   display: block;
   width: 100%;
   height: 100%;
-  padding: var(--s3) var(--s4) var(--s5) var(--s4);
+  padding: var(--s5) var(--s6) var(--s6);
   border: 0;
   background: transparent;
   color: var(--text);
   font-size: 14px;
-  line-height: 22px;
+  line-height: 24px;
   resize: none;
   overflow: auto;
 }
@@ -1059,10 +1030,10 @@ onUnmounted(() => {
 
 .redis-val-box__handle {
   position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 20px;
-  height: 20px;
+  right: var(--s2);
+  bottom: var(--s2);
+  width: var(--icon-frame);
+  height: var(--icon-frame);
   display: grid;
   place-items: center;
   color: var(--text-2);
@@ -1071,6 +1042,7 @@ onUnmounted(() => {
   user-select: none;
   border-radius: var(--r-sm);
   transition:
+    opacity var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
     background-color var(--dur-fast) var(--ease);
 }

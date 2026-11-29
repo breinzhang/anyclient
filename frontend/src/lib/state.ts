@@ -85,3 +85,32 @@ export function openConnModal(service: ServiceKey) {
   connModal.service = service;
   connModal.open = true;
 }
+
+const SIDEBAR_OPEN_KEY = "anyclient.sidebar.open";
+
+function loadSidebarOpen(): Record<ServiceKey, boolean> {
+  const defaults: Record<ServiceKey, boolean> = { dynamodb: true, s3: true, redis: true };
+  try {
+    const raw = localStorage.getItem(SIDEBAR_OPEN_KEY);
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw) as Partial<Record<ServiceKey, unknown>>;
+    return {
+      dynamodb: typeof parsed.dynamodb === "boolean" ? parsed.dynamodb : true,
+      s3: typeof parsed.s3 === "boolean" ? parsed.s3 : true,
+      redis: typeof parsed.redis === "boolean" ? parsed.redis : true,
+    };
+  } catch {
+    return defaults;
+  }
+}
+
+export const sidebarOpen = reactive<Record<ServiceKey, boolean>>(loadSidebarOpen());
+
+export function toggleSidebar(service: ServiceKey) {
+  sidebarOpen[service] = !sidebarOpen[service];
+  try {
+    localStorage.setItem(SIDEBAR_OPEN_KEY, JSON.stringify(sidebarOpen));
+  } catch {
+    // Ignore storage errors in restricted environments.
+  }
+}

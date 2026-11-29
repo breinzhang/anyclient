@@ -59,14 +59,12 @@ const emit = defineEmits<{ (e: "update:modelValue", v: string): void }>();
 .seg__item.is-active {
   background: var(--bg);
   color: var(--text);
-  box-shadow:
-    0 1px 2px rgba(0, 0, 0, 0.08),
-    0 0 0 1px rgba(0, 0, 0, 0.03);
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 html.dark .seg__item.is-active {
   background: var(--bg-menu);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.06);
+  box-shadow: none;
 }
 
 .seg__item:disabled {
@@ -75,6 +73,6 @@ html.dark .seg__item.is-active {
 
 .seg__item:focus-visible {
   outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  outline-offset: 2px;
 }
 </style>

@@ -15,10 +15,11 @@ import TransferBar from "./ui/TransferBar.vue";
 import TablePagination from "./ui/TablePagination.vue";
 import ConnSwitcher from "./ConnSwitcher.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
+import { useRegionReveal } from "../lib/useRegionReveal";
 import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { humanSize, humanTime } from "../lib/format";
-import { activeS3Conn, errMsg, openConnModal } from "../lib/state";
+import { activeS3Conn, errMsg, openConnModal, sidebarOpen } from "../lib/state";
 import { onS3Progress } from "../lib/events";
 import * as S3 from "../../bindings/github.com/brein/awstool/internal/s3svc/service";
 import type {
@@ -27,7 +28,8 @@ import type {
   ProgressEvent,
 } from "../../bindings/github.com/brein/awstool/internal/s3svc/models";
 
-const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("s3", 280);
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("s3", 304);
+const listReveal = useRegionReveal();
 
 const connName = computed(() => activeS3Conn.value?.name ?? "");
 
@@ -448,26 +450,26 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
     </EmptyState>
   </div>
 
-  <div v-else class="view" :style="{ '--list-w': `${listWidth}px` }">
-    <aside class="view__list">
+  <div v-else class="view" :class="{ 'is-list-collapsed': !sidebarOpen.s3 }" :style="{ '--list-w': `${listWidth}px` }">
+    <aside v-show="sidebarOpen.s3" class="view__list" :class="{ 'is-active-region': listReveal.active.value }">
       <header class="list-head">
         <ConnSwitcher service="s3" />
         <AppIconButton icon="refresh" label="刷新" size="sm" class="reveal" :loading="loadingBuckets" @click="loadBuckets" />
         <AppIconButton icon="plus" label="创建 Bucket" size="sm" @click="openCreateBucket" />
       </header>
-      <div class="list-body">
-        <EmptyState v-if="buckets.length === 0 && !loadingBuckets" icon="bucket" title="没有 Bucket" compact>
+      <div class="list-body" @scroll.passive="listReveal.onScroll">
+        <EmptyState v-if="buckets.length === 0 && !loadingBuckets" icon="cloud" title="没有 Bucket" compact>
           <AppButton size="sm" @click="openCreateBucket">创建 Bucket</AppButton>
         </EmptyState>
         <div
           v-for="b in buckets"
           :key="b.name"
           class="list-row reveal-host"
-          :class="{ 'is-active': b.name === currentBucket }"
+          :class="{ 'is-active': b.name === currentBucket, 'is-menu-open': listMenuOpen && listMenuBucket === b.name }"
           @click="selectBucket(b.name)"
         >
           <span class="list-row__label" :title="b.name">{{ b.name }}</span>
-          <span class="row-tail">
+          <span class="row-tail" @click.stop>
             <AppIconButton
               icon="more"
               label="Bucket 操作"
@@ -480,6 +482,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
       </div>
     </aside>
     <div
+      v-show="sidebarOpen.s3"
       class="view__resizer"
       :class="{ 'is-dragging': resizingList }"
       title="拖拽调整侧边栏宽度，双击重置"
@@ -493,7 +496,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
           <!-- The path is the title: bucket first, then one segment per folder. -->
           <nav class="path detail-head__title" aria-label="路径">
             <template v-for="(seg, i) in pathSegments" :key="seg.level">
-              <AppIcon v-if="i > 0" name="chevronRight" :size="16" class="path__sep" />
+              <AppIcon v-if="i > 0" name="chevronRight" class="path__sep" />
               <button
                 type="button"
                 class="path__seg"
@@ -523,7 +526,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
               @enter="onFilterEnter"
               @esc="onFilterEsc"
             >
-              <template #prefix><AppIcon name="search" :size="16" /></template>
+              <template #prefix><AppIcon name="search" /></template>
             </AppInput>
             <AppIconButton icon="more" label="更多" @click="toggleBucketMenu($event)" />
             <AppButton variant="primary" icon="upload" @click="uploadFiles">上传文件</AppButton>
@@ -545,7 +548,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
         >
           <template #cell-key="{ row }">
             <span class="obj" :class="{ 'is-folder': row.prefix }">
-              <AppIcon v-if="row.prefix" name="folder" :size="16" class="obj__icon" />
+              <AppIcon v-if="row.prefix" name="folder" class="obj__icon" />
               <span class="obj__name" :title="row.key">{{ displayName(row) }}</span>
             </span>
           </template>
@@ -556,7 +559,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
             <span v-if="!row.prefix" class="t-2">{{ humanTime(row.lastModified) }}</span>
           </template>
           <template #empty>
-            <EmptyState icon="bucket" :title="filter ? '没有匹配的对象' : '空目录'">
+            <EmptyState icon="cloud" :title="filter ? '没有匹配的对象' : '空目录'">
               <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
             </EmptyState>
           </template>
@@ -580,7 +583,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
       </template>
 
       <div v-else class="detail-empty">
-        <EmptyState icon="bucket" title="未选择 Bucket" />
+        <EmptyState icon="cloud" title="未选择 Bucket" />
       </div>
     </main>
   </div>
@@ -643,6 +646,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
   display: flex;
   align-items: center;
   gap: var(--s2);
+  overflow: hidden;
 }
 
 .path__sep {

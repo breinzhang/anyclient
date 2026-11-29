@@ -134,7 +134,7 @@ const classes = computed(() => [
       @mousedown.prevent
       @click="emit('update:modelValue', '')"
     >
-      <AppIcon name="closeCircle" :size="16" />
+      <AppIcon name="closeCircle" />
     </button>
     <button
       v-else-if="reveal"
@@ -145,7 +145,7 @@ const classes = computed(() => [
       @mousedown.prevent
       @click="shown = !shown"
     >
-      <AppIcon :name="shown ? 'eyeOff' : 'eye'" :size="16" />
+      <AppIcon :name="shown ? 'eyeOff' : 'eye'" />
     </button>
   </div>
 </template>

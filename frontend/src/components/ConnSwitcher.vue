@@ -88,7 +88,7 @@ const items = computed<MenuItem[]>(() => [
 <template>
   <button class="conn-switch" type="button" :class="{ 'is-empty': !active }" @click="toggle($event)">
     <span class="conn-switch__name">{{ active?.name ?? "选择连接" }}</span>
-    <AppIcon name="chevronDown" :size="16" class="conn-switch__chevron" />
+    <AppIcon name="chevronDown" class="conn-switch__chevron" />
   </button>
   <AppMenu v-model:open="open" :anchor="anchor" :items="items" />
 </template>

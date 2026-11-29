@@ -263,7 +263,12 @@ watch(formAttrs, () => markDirty(), { deep: true });
     :close-on-esc="!busy"
     @update:open="emit('update:open', $event)"
   >
-    <div v-if="open" class="editor">
+    <template #header>
+      <h2 class="t-title editor__title">{{ title }}</h2>
+      <span v-if="mode === 'edit' && hasChanges" class="editor__dirty-dot" title="已修改" />
+    </template>
+
+    <div v-if="open" class="editor reveal-host">
       <div class="editor__bar">
         <AppSegmented
           :model-value="activeTab"
@@ -271,8 +276,7 @@ watch(formAttrs, () => markDirty(), { deep: true });
           label="编辑方式"
           @update:model-value="(v: string) => switchTab(v as EditorTab)"
         />
-        <span v-if="mode === 'edit' && hasChanges" class="editor__dirty">已修改</span>
-        <AppButton variant="ghost" size="sm" icon="copy" class="editor__copy" @click="copyCurrent">
+        <AppButton variant="ghost" size="sm" icon="copy" class="editor__copy reveal" @click="copyCurrent">
           复制
         </AppButton>
       </div>
@@ -306,7 +310,7 @@ watch(formAttrs, () => markDirty(), { deep: true });
     </div>
 
     <template #footer>
-      <p v-if="lastError" class="error-line"><AppIcon name="alert" :size="16" />{{ lastError }}</p>
+      <p v-if="lastError" class="error-line"><AppIcon name="alert" />{{ lastError }}</p>
       <AppButton @click="emit('update:open', false)">取消</AppButton>
       <AppButton variant="primary" :loading="busy" @click="save">
         {{ mode === "create" ? "创建" : "保存" }}
@@ -329,13 +333,19 @@ watch(formAttrs, () => markDirty(), { deep: true });
   flex: none;
 }
 
-.editor__dirty {
-  padding: 2px 8px;
-  border-radius: var(--r-sm);
-  background: var(--accent-soft);
-  color: var(--accent);
-  font-size: 12px;
-  font-weight: 500;
+.editor__title {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.editor__dirty-dot {
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: 50%;
+  flex: none;
+  background: var(--accent);
 }
 
 .editor__copy {
@@ -354,10 +364,10 @@ watch(formAttrs, () => markDirty(), { deep: true });
 .editor__form {
   height: 100%;
   overflow-y: auto;
-  padding: var(--s3) var(--s5);
+  padding: var(--s4) var(--s6);
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: var(--s2);
 }
 
 .editor__add {

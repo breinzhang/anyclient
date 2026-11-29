@@ -3,26 +3,23 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "v
 import AppIcon from "./AppIcon.vue";
 import type { MenuItem } from "../../lib/menu";
 
-// One level of a dropdown menu. Levels nest by rendering <MenuNode> inside
-// each parent <li>, so a submenu is flush with its parent row and every level
-// runs the same hover logic: expand after OPEN_DELAY, collapse CLOSE_DELAY
-// after the pointer leaves, and hold while the pointer is inside the "safe
-// triangle" between its last position and the submenu's near edge.
+// One level of a desktop dropdown menu. Levels nest by rendering <MenuNode>
+// inside each parent <li>. Hovering a parent opens its submenu after OPEN_DELAY,
+// leaving closes after CLOSE_DELAY, and moving diagonally inside the safe
+// triangle spanned by the pointer coordinate and the submenu's upper/lower edge
+// vertices holds the open submenu without switching to crossed sibling items.
 const props = withDefaults(defineProps<{ items: MenuItem[]; root?: boolean }>(), {
   root: false,
 });
 
 const emit = defineEmits<{
   (e: "select", item: MenuItem): void;
-  /** root only — the pointer left the whole menu for longer than LEAVE_DELAY */
-  (e: "leave"): void;
   /** nested only — the keyboard asked the parent to fold this list */
   (e: "close-parent"): void;
 }>();
 
 const OPEN_DELAY = 150;
 const CLOSE_DELAY = 250;
-const LEAVE_DELAY = 300;
 const VIEWPORT_PAD = 8;
 
 type Pt = { x: number; y: number };
@@ -30,21 +27,22 @@ type Timer = ReturnType<typeof setTimeout> | undefined;
 
 const ulEl = ref<HTMLUListElement | null>(null);
 const liEls = new Map<string, HTMLLIElement>();
-const byKey = new Map<string, MenuItem>();
 
 const openKey = ref<string | null>(null);
 const flipped = ref(new Set<string>());
 const shifts = reactive<Record<string, number>>({});
 
-let lastIn: Pt | null = null; // pointer position when it was last over the open item
+let anchorPt: Pt | null = null; // pointer coordinate when leaving parent A toward submenu B
 let openTimer: Timer;
 let openPending: string | null = null;
 let closeTimer: Timer;
-let leaveTimer: Timer;
+let safeStallTimer: Timer;
 const hoverPos = new Map<string, Pt>(); // last pointer position seen over each row
 
 const keyOf = (it: MenuItem) => it.id ?? it.label ?? "";
 const hasChildren = (it: MenuItem) => !!it.children?.length;
+
+const byKey = computed(() => new Map(props.items.map((it) => [keyOf(it), it])));
 
 // Rows reserve a leading column when any sibling carries an icon or a tick.
 const hasLead = computed(() => props.items.some((it) => it.icon || it.checked !== undefined));
@@ -52,8 +50,6 @@ const hasLead = computed(() => props.items.some((it) => it.icon || it.checked !=
 // overflow:auto clips the submenus that fly out of a list, so only a list
 // with nothing nested inside it may scroll.
 const scrolls = computed(() => !props.root && !props.items.some(hasChildren));
-
-for (const it of props.items) byKey.set(keyOf(it), it);
 
 const setLi = (k: string) => (el: unknown) => {
   if (el instanceof HTMLLIElement) liEls.set(k, el);
@@ -71,6 +67,11 @@ function clearClose() {
   closeTimer = undefined;
 }
 
+function clearSafeStall() {
+  clearTimeout(safeStallTimer);
+  safeStallTimer = undefined;
+}
+
 /**
  * Expand row k. `from` is where the pointer was when the row was chosen.
  * Geometry is measured here rather than at mount: the popover is positioned
@@ -79,17 +80,19 @@ function clearClose() {
 function expand(k: string, from: Pt | null) {
   clearOpen();
   clearClose();
+  clearSafeStall();
   if (openKey.value === k) return;
   layout(k);
   openKey.value = k;
-  lastIn = from;
+  anchorPt = from;
 }
 
 function fold() {
   clearOpen();
   clearClose();
+  clearSafeStall();
   openKey.value = null;
-  lastIn = null;
+  anchorPt = null;
 }
 
 function scheduleOpen(k: string) {
@@ -102,19 +105,6 @@ function scheduleOpen(k: string) {
 function scheduleClose() {
   if (closeTimer || openKey.value === null) return;
   closeTimer = setTimeout(fold, CLOSE_DELAY);
-}
-
-function scheduleLeave() {
-  if (leaveTimer || !props.root) return;
-  leaveTimer = setTimeout(() => {
-    leaveTimer = undefined;
-    emit("leave");
-  }, LEAVE_DELAY);
-}
-
-function cancelLeave() {
-  clearTimeout(leaveTimer);
-  leaveTimer = undefined;
 }
 
 // --- geometry ---------------------------------------------------------------
@@ -133,18 +123,17 @@ function inTriangle(p: Pt, a: Pt, b: Pt, c: Pt) {
 }
 
 /**
- * The pointer just left the open item somewhere other than its submenu. If it
- * is heading into the triangle spanned by its exit point and the submenu's
- * near edge, it is on its way there: keep the submenu and ignore the rows
- * it crosses on the way.
+ * Safe triangle between `anchorPt` and the submenu's upper/lower near-edge
+ * corners. While the pointer moves inside it toward submenu B, hold B open and
+ * defer switching to crossed sibling items.
  */
 function inSafeTriangle(p: Pt, li: HTMLLIElement): boolean {
-  if (!lastIn) return false;
+  if (!anchorPt) return false;
   const sub = li.querySelector(":scope > ul");
   if (!sub) return false;
   const r = sub.getBoundingClientRect();
   const edgeX = flipped.value.has(openKey.value ?? "") ? r.right : r.left;
-  return inTriangle(p, lastIn, { x: edgeX, y: r.top }, { x: edgeX, y: r.bottom });
+  return inTriangle(p, anchorPt, { x: edgeX, y: r.top - 4 }, { x: edgeX, y: r.bottom + 4 });
 }
 
 /** Pick the side with room and keep the submenu inside the viewport. */
@@ -191,24 +180,54 @@ function onMove(e: MouseEvent) {
     const openLi = liEls.get(openKey.value);
     if (openLi) {
       if (direct === openLi) {
-        lastIn = p;
+        anchorPt = p;
         clearOpen();
         clearClose();
+        clearSafeStall();
         return;
       }
       if (openLi.contains(target)) {
         clearClose();
+        clearSafeStall();
         return;
       }
-      // On the way to the submenu: hold it, and don't arm the rows crossed.
-      if (inSafeTriangle(p, openLi)) return;
+      // On the way to the submenu: hold it and defer switching to crossed rows.
+      if (inSafeTriangle(p, openLi)) {
+        const isFlipped = flipped.value.has(openKey.value);
+        if (!anchorPt || (isFlipped ? p.x < anchorPt.x : p.x > anchorPt.x)) {
+          anchorPt = p;
+        }
+        clearClose();
+        clearOpen();
+        clearSafeStall();
+        safeStallTimer = setTimeout(() => {
+          safeStallTimer = undefined;
+          fold();
+          const stalled = k !== null ? byKey.value.get(k) : undefined;
+          if (stalled && hasChildren(stalled) && k !== null) {
+            expand(k, hoverPos.get(k) ?? p);
+          }
+        }, CLOSE_DELAY);
+        return;
+      }
+      clearSafeStall();
       scheduleClose();
     }
   }
 
-  const hovered = k !== null ? byKey.get(k) : undefined;
+  const hovered = k !== null ? byKey.value.get(k) : undefined;
   if (hovered && hasChildren(hovered) && k !== openKey.value) scheduleOpen(k as string);
   else clearOpen();
+}
+
+function onMouseEnter() {
+  clearClose();
+}
+
+function onMouseLeave() {
+  clearOpen();
+  clearSafeStall();
+  scheduleClose();
 }
 
 function onClick(it: MenuItem) {
@@ -250,13 +269,10 @@ function foldChild(k: string) {
 function onKeydown(e: KeyboardEvent) {
   const focused = ulEl.value?.querySelector<HTMLButtonElement>(":scope > li > button:focus");
   if (!focused) return; // the key belongs to a nested level
-  // Microtasks run between listener callbacks: by the time this event reaches
-  // an ancestor list, focus may already have moved into that ancestor. A key
-  // handled here is therefore never passed up.
   e.stopPropagation();
   const buttons = directButtons();
   const i = buttons.indexOf(focused);
-  const it = byKey.get(focused.parentElement?.dataset.key ?? "");
+  const it = byKey.value.get(focused.parentElement?.dataset.key ?? "");
   switch (e.key) {
     case "ArrowDown":
       e.preventDefault();
@@ -297,7 +313,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   fold();
-  cancelLeave();
   window.removeEventListener("resize", onResize);
 });
 
@@ -311,8 +326,8 @@ defineExpose({ focusFirst });
     :class="[root ? 'menu--root' : 'menu--sub', { 'menu--scroll': scrolls }]"
     role="menu"
     @mousemove="onMove"
-    @mouseenter="cancelLeave"
-    @mouseleave="root ? scheduleLeave() : scheduleClose()"
+    @mouseenter="onMouseEnter"
+    @mouseleave="onMouseLeave"
     @keydown="onKeydown"
   >
     <li
@@ -340,7 +355,7 @@ defineExpose({ focusFirst });
         @click="onClick(it)"
       >
         <span v-if="hasLead" class="menu-lead">
-          <AppIcon v-if="it.checked" name="check" :size="16" class="menu-check" />
+          <AppIcon v-if="it.checked" name="check" class="menu-check" />
           <AppIcon v-else-if="it.icon" :name="it.icon" />
         </span>
         <span class="menu-label">{{ it.label }}</span>
@@ -369,7 +384,7 @@ defineExpose({ focusFirst });
 /* Submenus are always laid out (hidden) so their size is known before they open. */
 .menu--sub {
   position: absolute;
-  top: 0;
+  top: calc(-1 * var(--s2));
   left: 100%;
   z-index: 1;
   border-radius: var(--r-lg);
@@ -380,6 +395,20 @@ defineExpose({ focusFirst });
   pointer-events: none;
   transform: translateY(var(--shift, 0));
   transition: opacity var(--dur-fast) var(--ease);
+}
+
+.menu--sub::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -8px;
+  width: var(--s2);
+}
+
+.menu-item.is-flipped > .menu--sub::before {
+  left: auto;
+  right: -8px;
 }
 
 .menu--scroll {

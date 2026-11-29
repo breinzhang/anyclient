@@ -48,6 +48,6 @@ function focusFirst() {
     @update:open="emit('update:open', $event)"
     @placed="focusFirst"
   >
-    <MenuNode ref="rootNode" :items="items" root @select="select" @leave="close" />
+    <MenuNode ref="rootNode" :items="items" root @select="select" />
   </Popover>
 </template>

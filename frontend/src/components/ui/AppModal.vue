@@ -29,7 +29,7 @@ const zIndex = ref(0);
 const radius = computed(() => {
   if (props.width <= 480) return "var(--r-lg)";
   if (props.width <= 720) return "var(--r-xl)";
-  if (props.width <= 960) return "var(--r-2xl)";
+  if (props.width < 960) return "var(--r-2xl)";
   return "var(--r-3xl)";
 });
 
@@ -44,7 +44,7 @@ function focusables(): HTMLElement[] {
     panel.value.querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
     )
-  ).filter((el) => el.offsetParent !== null);
+  ).filter((el) => el.offsetParent !== null && !el.closest(".reveal:not(.is-visible)"));
 }
 
 // Focus the field the caller marked, else the first control, else the panel.
@@ -120,6 +120,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown, true));
           class="modal"
           role="dialog"
           aria-modal="true"
+          tabindex="-1"
           :aria-label="title"
           :style="{ width: `${width}px`, borderRadius: radius }"
         >
@@ -184,7 +185,7 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown, true));
   justify-content: flex-end;
   gap: var(--s3);
   flex: none;
-  padding: 0 var(--s8) var(--s8);
+  padding: var(--s2) var(--s8) var(--s8);
 }
 
 .modal-enter-active,

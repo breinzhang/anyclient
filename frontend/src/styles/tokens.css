@@ -13,14 +13,17 @@
   --bg: #ffffff;
   --bg-sidebar: #f5f5f7;
   --bg-fill: #f5f5f7;
+  --bg-fill-active: #e2e2e6;
   --bg-canvas: #f5f5f7;
   --bg-hover: rgba(0, 0, 0, 0.05);
   --bg-active: rgba(0, 0, 0, 0.09);
   /* Opaque twins for surfaces that must hide what scrolls beneath them. */
   --row-hover: #f5f5f7;
   --row-active: #e8e8ea;
+  --row-selected: color-mix(in srgb, var(--accent) 8%, var(--bg));
   --bg-field: #ffffff;
   --bg-menu: #ffffff;
+  --bg-switch-knob: #ffffff;
   --bg-overlay: rgba(0, 0, 0, 0.32);
 
   /* Text */
@@ -31,9 +34,9 @@
   --border: #d2d2d7;
   --hairline: rgba(0, 0, 0, 0.08);
 
-  /* Elevation — one soft shadow for everything that floats */
-  --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 12px 40px rgba(0, 0, 0, 0.12);
-  --shadow-modal: 0 0 0 1px rgba(0, 0, 0, 0.04), 0 24px 80px rgba(0, 0, 0, 0.18);
+  /* Elevation — one crisp understated shadow for floating surfaces */
+  --shadow-float: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 8px 28px rgba(0, 0, 0, 0.08);
+  --shadow-modal: 0 0 0 1px rgba(0, 0, 0, 0.06), 0 20px 60px rgba(0, 0, 0, 0.14);
 
   /* Accent */
   --accent: #2e6bcb;
@@ -68,7 +71,7 @@
   --control-h-lg: 48px;
   --control-px: 20px;
   --control-px-sm: 12px;
-  --row-h: 44px;
+  --row-h: 48px;
   --icon-frame: 24px;
   --icon-size: 18px;
 
@@ -93,13 +96,16 @@ html.dark {
   --bg: #0d0d0e;
   --bg-sidebar: #18181a;
   --bg-fill: #1e1e21;
+  --bg-fill-active: #2a2a2f;
   --bg-canvas: #121214;
   --bg-hover: rgba(255, 255, 255, 0.06);
   --bg-active: rgba(255, 255, 255, 0.11);
   --row-hover: #1c1c1e;
   --row-active: #27272a;
+  --row-selected: color-mix(in srgb, var(--accent) 16%, var(--bg));
   --bg-field: #0d0d0e;
   --bg-menu: #202024;
+  --bg-switch-knob: #ffffff;
   --bg-overlay: rgba(0, 0, 0, 0.56);
 
   --text: #f5f5f7;
@@ -108,8 +114,8 @@ html.dark {
   --border: #3b3b41;
   --hairline: rgba(255, 255, 255, 0.1);
 
-  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 12px 40px rgba(0, 0, 0, 0.5);
-  --shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.06), 0 24px 80px rgba(0, 0, 0, 0.6);
+  --shadow-float: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 8px 28px rgba(0, 0, 0, 0.44);
+  --shadow-modal: 0 0 0 1px rgba(255, 255, 255, 0.08), 0 20px 60px rgba(0, 0, 0, 0.56);
 
   --accent: #3f7fe0;
   --accent-hover: #5b91e6;

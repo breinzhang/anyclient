@@ -127,6 +127,7 @@ textarea,
 
 .reveal-host:hover .reveal,
 .reveal-host:focus-within .reveal,
+.reveal-host.is-active-region .reveal,
 .reveal.is-visible {
   opacity: 1;
   pointer-events: auto;

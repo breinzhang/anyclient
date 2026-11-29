@@ -202,13 +202,14 @@ function metaOf(c: AWSConn | RedisConn): string {
         :key="c.name"
         class="conn-row reveal-host"
         :class="{ 'is-active': c.name === active?.name }"
+        @click="void activateConn(service, c.name)"
       >
         <span class="conn-row__dot" :class="{ 'is-on': c.name === active?.name }" />
         <span class="conn-row__main">
           <span class="conn-row__name">{{ c.name }}</span>
           <span class="conn-row__meta t-2 mono">{{ metaOf(c) }}</span>
         </span>
-        <span class="conn-row__act reveal">
+        <span class="conn-row__act reveal" @click.stop>
           <AppIconButton icon="pen" :label="`编辑 ${c.name}`" size="sm" @click="openEdit(c)" />
           <AppIconButton icon="trash" :label="`删除 ${c.name}`" size="sm" @click="remove(c)" />
         </span>
@@ -312,9 +313,10 @@ function metaOf(c: AWSConn | RedisConn): string {
   display: flex;
   align-items: center;
   gap: var(--s3);
-  height: 56px;
-  padding: 0 var(--s3);
+  height: 64px;
+  padding: 0 var(--s4);
   border-radius: var(--r-md);
+  cursor: pointer;
   transition: background-color var(--dur-fast) var(--ease);
 }
 

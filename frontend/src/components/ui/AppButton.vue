@@ -92,8 +92,7 @@ withDefaults(
 }
 
 .btn--secondary:active {
-  background: var(--bg-active);
-  filter: brightness(0.94);
+  background: var(--bg-fill-active);
 }
 
 .btn--sm {

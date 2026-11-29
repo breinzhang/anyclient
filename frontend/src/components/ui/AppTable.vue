@@ -185,7 +185,11 @@ function styleOf(col: TableColumn<T>) {
         <thead>
           <tr>
             <th v-if="selectable" class="table__check">
-              <span v-if="rowKeys.length > 0" class="table__check-box">
+              <span
+                v-if="rowKeys.length > 0"
+                class="table__check-box table__head-check"
+                :class="{ 'is-visible': selected.length > 0 }"
+              >
                 <AppCheckbox
                   :model-value="allChecked"
                   :indeterminate="someChecked"
@@ -211,7 +215,6 @@ function styleOf(col: TableColumn<T>) {
                 <AppIcon
                   v-if="col.sortable"
                   :name="sortKey === col.key && sortDir === -1 ? 'chevronUp' : 'chevronDown'"
-                  :size="16"
                   class="table__sort"
                   :class="{ 'is-on': sortKey === col.key }"
                 />
@@ -245,7 +248,11 @@ function styleOf(col: TableColumn<T>) {
             @dblclick="emit('row-open', row)"
           >
             <td v-if="selectable" class="table__check" @click.stop>
-              <span v-if="canSelect(row)" class="table__check-box">
+              <span
+                v-if="canSelect(row)"
+                class="table__check-box reveal"
+                :class="{ 'is-visible': isSelected(row) || selected.length > 0 }"
+              >
                 <AppCheckbox
                   :model-value="isSelected(row)"
                   label="选择此行"
@@ -308,8 +315,6 @@ function styleOf(col: TableColumn<T>) {
   flex-direction: column;
   min-width: 0;
   min-height: 0;
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
   background: var(--bg);
   overflow: hidden;
 }
@@ -322,8 +327,6 @@ function styleOf(col: TableColumn<T>) {
 
 .table__el {
   --check-col: 44px;
-  --row-zebra: color-mix(in srgb, var(--bg-sidebar) 45%, var(--bg));
-  --row-selected: color-mix(in srgb, var(--accent) 9%, var(--bg));
   width: max-content;
   min-width: 100%;
   border-collapse: separate;
@@ -332,7 +335,7 @@ function styleOf(col: TableColumn<T>) {
 
 .table__th,
 .table__td {
-  padding: 8px 14px;
+  padding: 0 var(--s4);
   text-align: left;
   vertical-align: middle;
   white-space: nowrap;
@@ -342,12 +345,10 @@ function styleOf(col: TableColumn<T>) {
   position: sticky;
   top: 0;
   z-index: 2;
-  height: 40px;
-  background: var(--bg-sidebar);
-  border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.01em;
+  height: 44px;
+  background: var(--bg);
+  font-size: 14px;
+  font-weight: 500;
   color: var(--text-2);
 }
 
@@ -362,9 +363,9 @@ function styleOf(col: TableColumn<T>) {
 }
 
 .table__td {
-  height: 40px;
-  font-size: 13.5px;
-  border-bottom: 1px solid var(--hairline);
+  height: var(--row-h);
+  font-size: 14px;
+  font-weight: 400;
   background: var(--bg);
   /* Cap any one column so a long value cannot push the rest off screen. */
   max-width: 260px;
@@ -427,16 +428,27 @@ function styleOf(col: TableColumn<T>) {
 }
 
 th.table__check {
-  height: 40px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-sidebar);
+  height: 44px;
+  background: var(--bg);
 }
 
 td.table__check {
-  height: 40px;
-  border-bottom: 1px solid var(--hairline);
+  height: var(--row-h);
   background: var(--bg);
   transition: background-color var(--dur-fast) var(--ease);
+}
+
+.table__head-check {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-fast) var(--ease);
+}
+
+.table:hover .table__head-check,
+.table:focus-within .table__head-check,
+.table__head-check.is-visible {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 .table__check-box {
@@ -451,23 +463,21 @@ td.table__check {
 .table__actions {
   position: sticky;
   right: 0;
+  z-index: 1;
   width: var(--check-col);
   min-width: var(--check-col);
   padding: 0 var(--s2) !important;
   text-align: right;
   vertical-align: middle;
-  box-shadow: inset 1px 0 0 var(--hairline);
 }
 
 th.table__actions {
-  height: 40px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-sidebar);
+  height: 44px;
+  background: var(--bg);
 }
 
 td.table__actions {
-  height: 40px;
-  border-bottom: 1px solid var(--hairline);
+  height: var(--row-h);
   background: var(--bg);
   transition: background-color var(--dur-fast) var(--ease);
 }
@@ -486,18 +496,15 @@ td.table__actions {
   z-index: 1;
 }
 
-.table__td.is-sticky,
-th.table__th.is-sticky {
-  box-shadow: inset -1px 0 0 var(--hairline);
-}
-
 /* Stacking: pinned body cells < header cells < pinned header cells < header corners. */
 th.table__th.is-sticky {
+  left: 0;
   z-index: 3;
 }
 
 th.table__check,
 th.table__actions {
+  top: 0;
   z-index: 4;
 }
 
@@ -508,10 +515,14 @@ th.table__actions {
 
 /* --- row states ------------------------------------------------------------ */
 
-.table__row:nth-child(even) .table__td,
-.table__row:nth-child(even) .table__check,
-.table__row:nth-child(even) .table__actions {
-  background: var(--row-zebra);
+.table__row > :first-child {
+  border-top-left-radius: var(--r-md);
+  border-bottom-left-radius: var(--r-md);
+}
+
+.table__row > :last-child {
+  border-top-right-radius: var(--r-md);
+  border-bottom-right-radius: var(--r-md);
 }
 
 .table__row:hover .table__td,
@@ -527,12 +538,6 @@ th.table__actions {
 .table__row.is-selected .table__check,
 .table__row.is-selected .table__actions {
   background: var(--row-selected);
-}
-
-.table__row:last-child .table__td,
-.table__row:last-child .table__check,
-.table__row:last-child .table__actions {
-  border-bottom: none;
 }
 
 .table__state {
@@ -559,7 +564,7 @@ th.table__actions {
   width: 40%;
   height: 100%;
   background: var(--accent);
-  border-radius: 2px;
+  border-radius: var(--r-sm);
   animation: table-slide 1.1s var(--ease) infinite;
 }
 
@@ -575,7 +580,7 @@ th.table__actions {
   position: relative;
   flex: none;
   height: var(--s3);
-  border-top: 1px solid var(--hairline);
+  margin-top: var(--s2);
   background: var(--bg);
   cursor: default;
   touch-action: none;

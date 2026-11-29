@@ -24,7 +24,7 @@ const emit = defineEmits<{
 }>();
 
 const sizeOptions = computed<SelectOption[]>(() =>
-  props.pageSizeOptions.map((n) => ({ label: `${n} 条`, value: String(n) }))
+  props.pageSizeOptions.map((n) => ({ label: `${n} 条/页`, value: String(n) }))
 );
 
 function onSizeChange(v: string) {
@@ -38,11 +38,9 @@ function onSizeChange(v: string) {
 <template>
   <footer class="t-pager">
     <span class="t-pager__summary">
-      本页 {{ rowCount }} 条
-      <template v-if="extraInfo"> · {{ extraInfo }}</template>
+      {{ rowCount }} 条<template v-if="extraInfo"> · {{ extraInfo }}</template>
     </span>
     <div class="t-pager__controls">
-      <span class="t-pager__label">每页</span>
       <AppSelect
         :model-value="String(pageSize)"
         :options="sizeOptions"
@@ -66,8 +64,8 @@ function onSizeChange(v: string) {
   justify-content: space-between;
   gap: var(--s4);
   flex: none;
-  padding-top: var(--s3);
-  font-size: 13px;
+  padding-top: var(--s5);
+  font-size: 14px;
   color: var(--text-2);
 }
 
@@ -82,19 +80,15 @@ function onSizeChange(v: string) {
   gap: var(--s2);
 }
 
-.t-pager__label {
-  white-space: nowrap;
-}
-
 .t-pager__size {
-  width: 92px;
+  width: 128px;
   flex: none;
 }
 
 .t-pager__page {
-  min-width: 52px;
+  min-width: 64px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  padding: 0 var(--s1);
+  padding: 0 var(--s2);
 }
 </style>

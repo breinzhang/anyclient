@@ -24,8 +24,8 @@ withDefaults(
 /* Bottom-left of the content area, clear of both the pager and the toasts. */
 .transfer {
   position: fixed;
-  left: 248px;
-  bottom: var(--s8);
+  left: var(--s6);
+  bottom: calc(40px + var(--s4));
   z-index: 9000;
   display: flex;
   flex-direction: column;

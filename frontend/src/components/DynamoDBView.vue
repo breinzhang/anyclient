@@ -17,10 +17,11 @@ import TablePagination from "./ui/TablePagination.vue";
 import ConnSwitcher from "./ConnSwitcher.vue";
 import ItemEditor, { type DynamoItem } from "./ItemEditor.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
+import { useRegionReveal } from "../lib/useRegionReveal";
 import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { attrDisplay, itemColumns } from "../lib/ddbfmt";
-import { activeDDBConn, errMsg, openConnModal } from "../lib/state";
+import { activeDDBConn, errMsg, openConnModal, sidebarOpen } from "../lib/state";
 import { onDdbBatch } from "../lib/events";
 import * as DDB from "../../bindings/github.com/brein/awstool/internal/ddb/service";
 import * as ItemEdit from "../../bindings/github.com/brein/awstool/internal/itemedit/service";
@@ -34,7 +35,8 @@ import type {
   TableInfo,
 } from "../../bindings/github.com/brein/awstool/internal/ddb/models";
 
-const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("dynamodb", 280);
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("dynamodb", 304);
+const listReveal = useRegionReveal();
 const connName = computed(() => activeDDBConn.value?.name ?? "");
 
 // ------------------------------------------------------------- tables
@@ -658,14 +660,14 @@ const batchPercent = computed(() =>
     </EmptyState>
   </div>
 
-  <div v-else class="view" :style="{ '--list-w': `${listWidth}px` }">
-    <aside class="view__list">
+  <div v-else class="view" :class="{ 'is-list-collapsed': !sidebarOpen.dynamodb }" :style="{ '--list-w': `${listWidth}px` }">
+    <aside v-show="sidebarOpen.dynamodb" class="view__list" :class="{ 'is-active-region': listReveal.active.value }">
       <header class="list-head">
         <ConnSwitcher service="dynamodb" />
         <AppIconButton icon="refresh" label="刷新" size="sm" class="reveal" :loading="loadingTables" @click="loadTables" />
         <AppIconButton icon="plus" label="创建表" size="sm" @click="openCreateTable" />
       </header>
-      <div class="list-body">
+      <div class="list-body" @scroll.passive="listReveal.onScroll">
         <EmptyState v-if="tables.length === 0 && !loadingTables" icon="database" title="没有表" compact>
           <AppButton size="sm" @click="openCreateTable">创建表</AppButton>
         </EmptyState>
@@ -673,11 +675,11 @@ const batchPercent = computed(() =>
           v-for="t in tables"
           :key="t"
           class="list-row reveal-host"
-          :class="{ 'is-active': t === currentTable }"
+          :class="{ 'is-active': t === currentTable, 'is-menu-open': listMenuOpen && listMenuTable === t }"
           @click="selectTable(t)"
         >
           <span class="list-row__label" :title="t">{{ t }}</span>
-          <span class="row-tail">
+          <span class="row-tail" @click.stop>
             <AppIconButton
               icon="more"
               label="表操作"
@@ -690,6 +692,7 @@ const batchPercent = computed(() =>
       </div>
     </aside>
     <div
+      v-show="sidebarOpen.dynamodb"
       class="view__resizer"
       :class="{ 'is-dragging': resizingList }"
       title="拖拽调整侧边栏宽度，双击重置"
@@ -714,25 +717,31 @@ const batchPercent = computed(() =>
           </template>
         </header>
 
-        <section class="search-panel" aria-label="检索条件">
-          <div class="search-panel__bar">
+        <section class="query-area" aria-label="检索条件">
+          <div class="query-bar">
             <AppSegmented v-model="scanMode" :options="MODES" label="查询方式" />
-            <AppSelect v-if="indexOptions.length > 1" v-model="queryForm.index" :options="indexOptions" size="sm" class="search-panel__index" label="索引" />
-            <div class="search-panel__actions">
-              <AppButton variant="ghost" size="sm" icon="plus" @click="addFilter">添加条件</AppButton>
+            <AppSelect
+              v-if="indexOptions.length > 1"
+              v-model="queryForm.index"
+              :options="indexOptions"
+              size="sm"
+              class="query-area__index"
+              label="索引"
+            />
+            <div class="query-area__actions">
+              <AppButton variant="ghost" size="sm" icon="plus" @click="addFilter">添加过滤</AppButton>
               <AppButton v-if="hasSearchParams" variant="ghost" size="sm" @click="resetSearch">重置</AppButton>
-              <AppButton variant="primary" size="sm" icon="search" :loading="loadingItems" @click="reload">
+              <AppButton variant="secondary" size="sm" icon="search" :loading="loadingItems" @click="reload">
                 {{ scanMode === "query" ? "查询" : "扫描" }}
               </AppButton>
             </div>
           </div>
 
-          <div v-if="scanMode === 'query' && queryTarget" class="search-panel__keys">
+          <div v-if="scanMode === 'query' && queryTarget" class="query-keys">
             <div class="cond-row">
-              <span class="cond-badge cond-badge--pk">分区键</span>
               <span class="cond-key mono" :title="`${queryTarget.pk.name} (${queryTarget.pk.type})`">
-                {{ queryTarget.pk.name }}
-                <span class="cond-key__type">{{ queryTarget.pk.type }}</span>
+                <span class="cond-dot cond-dot--pk" />
+                <span class="cond-key__name">{{ queryTarget.pk.name }}</span>
               </span>
               <span class="cond-eq mono">=</span>
               <AppInput
@@ -740,17 +749,16 @@ const batchPercent = computed(() =>
                 class="cond-val"
                 size="sm"
                 mono
-                :placeholder="`输入 ${queryTarget.pk.name} 值（必填）`"
+                :placeholder="`${queryTarget.pk.name} (${queryTarget.pk.type})`"
                 aria-label="分区键值"
                 @enter="reload"
               />
             </div>
 
             <div v-if="queryTarget.sk" class="cond-row">
-              <span class="cond-badge cond-badge--sk">排序键</span>
               <span class="cond-key mono" :title="`${queryTarget.sk.name} (${queryTarget.sk.type})`">
-                {{ queryTarget.sk.name }}
-                <span class="cond-key__type">{{ queryTarget.sk.type }}</span>
+                <span class="cond-dot cond-dot--sk" />
+                <span class="cond-key__name">{{ queryTarget.sk.name }}</span>
               </span>
               <AppSelect v-model="queryForm.skOp" :options="SK_OPS" size="sm" class="cond-op" label="排序键条件" />
               <div v-if="queryForm.skOp === 'between'" class="cond-between">
@@ -764,20 +772,18 @@ const batchPercent = computed(() =>
                 class="cond-val"
                 size="sm"
                 mono
-                :placeholder="`输入 ${queryTarget.sk.name} 值`"
+                :placeholder="`${queryTarget.sk.name} (${queryTarget.sk.type})`"
                 aria-label="排序键值"
                 @enter="reload"
               />
-              <span v-else class="cond-placeholder">不限制排序键</span>
             </div>
           </div>
 
-          <div v-if="filters.length > 0" class="search-panel__filters">
+          <div v-if="filters.length > 0" class="query-filters">
             <datalist :id="attrListId">
               <option v-for="colName in columnNames" :key="colName" :value="colName" />
             </datalist>
-            <div v-for="(f, idx) in filters" :key="f.id" class="cond-row cond-row--filter">
-              <span class="cond-badge">{{ idx === 0 ? "过滤" : "AND" }}</span>
+            <div v-for="(f, idx) in filters" :key="f.id" class="cond-row cond-row--filter reveal-host">
               <AppInput
                 v-model="f.attr"
                 size="sm"
@@ -804,22 +810,21 @@ const batchPercent = computed(() =>
                 label="比较符"
                 @update:model-value="(v: string) => onFilterOpChange(f, v)"
               />
-              <span v-if="!needsFilterValue(f)" class="cond-placeholder">无需填写比较值</span>
               <AppSelect
-                v-else-if="f.type === 'BOOL'"
+                v-if="needsFilterValue(f) && f.type === 'BOOL'"
                 v-model="f.value"
                 :options="BOOL_OPTIONS"
                 size="sm"
                 class="cond-val"
                 label="布尔值"
               />
-              <div v-else-if="f.op === 'between'" class="cond-between">
+              <div v-else-if="needsFilterValue(f) && f.op === 'between'" class="cond-between">
                 <AppInput v-model="f.value" size="sm" mono placeholder="起始值" aria-label="起始值" @enter="reload" />
                 <span class="cond-sep">~</span>
                 <AppInput v-model="f.value2" size="sm" mono placeholder="结束值" aria-label="结束值" @enter="reload" />
               </div>
               <AppInput
-                v-else
+                v-else-if="needsFilterValue(f)"
                 v-model="f.value"
                 size="sm"
                 mono
@@ -828,7 +833,7 @@ const batchPercent = computed(() =>
                 aria-label="过滤比较值"
                 @enter="reload"
               />
-              <AppIconButton icon="x" label="删除条件" size="sm" @click="removeFilter(idx)" />
+              <AppIconButton icon="x" label="删除条件" size="sm" class="cond-remove reveal" @click="removeFilter(idx)" />
             </div>
           </div>
         </section>
@@ -967,7 +972,7 @@ const batchPercent = computed(() =>
       autofocus
     />
     <template #footer>
-      <p v-if="importError" class="error-line"><AppIcon name="alert" :size="16" />{{ importError }}</p>
+      <p v-if="importError" class="error-line"><AppIcon name="alert" />{{ importError }}</p>
       <AppButton @click="importOpen = false">取消</AppButton>
       <AppButton :loading="parsing" @click="parseImport">校验解析</AppButton>
       <AppButton variant="primary" :disabled="importParsed.length === 0" :loading="batchBusy" @click="runImport">
@@ -1040,126 +1045,107 @@ const batchPercent = computed(() =>
   margin-right: var(--s2);
 }
 
-.search-panel {
+.query-area {
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
+  gap: var(--s4);
   flex: none;
-  padding: var(--s3) var(--s4);
-  margin-bottom: var(--s4);
-  background: var(--bg-sidebar);
-  border: 1px solid var(--hairline);
-  border-radius: var(--r-md);
+  margin-bottom: var(--s6);
 }
 
-.search-panel__bar {
+.query-bar {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
   gap: var(--s3);
 }
 
-.search-panel__index {
-  width: 210px;
+.query-area__index {
+  width: 208px;
   flex: none;
 }
 
-.search-panel__actions {
+.query-area__actions {
   display: flex;
   align-items: center;
   gap: var(--s2);
   margin-left: auto;
 }
 
-.search-panel__keys,
-.search-panel__filters {
+.query-keys,
+.query-filters {
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  padding-top: var(--s2);
-  border-top: 1px solid var(--hairline);
+  gap: var(--s3);
 }
 
 .cond-row {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s3);
   min-width: 0;
 }
 
-.cond-badge {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 56px;
-  height: 24px;
+.cond-dot {
+  width: var(--s2);
+  height: var(--s2);
+  border-radius: 50%;
   flex: none;
-  border-radius: var(--r-sm);
-  background: var(--bg-active);
-  color: var(--text-2);
-  font-size: 12px;
-  font-weight: 500;
 }
 
-.cond-badge--pk {
-  background: var(--accent-soft);
-  color: var(--accent);
+.cond-dot--pk {
+  background: var(--accent);
 }
 
-.cond-badge--sk {
-  background: var(--bg-fill);
-  color: var(--text);
-  border: 1px solid var(--hairline);
+.cond-dot--sk {
+  background: var(--border);
 }
 
 .cond-key {
   display: inline-flex;
   align-items: center;
   gap: var(--s2);
-  width: 180px;
+  width: 176px;
   flex: none;
   height: var(--control-h-sm);
-  padding: 0 var(--s3);
-  border-radius: var(--r-sm);
-  background: var(--bg);
-  border: 1px solid var(--hairline);
-  font-size: 13px;
+  font-size: 14px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.cond-key__name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.cond-key__type {
-  margin-left: auto;
-  font-size: 11px;
-  color: var(--text-2);
-}
-
 .cond-eq {
-  width: 124px;
+  width: 128px;
   flex: none;
   text-align: center;
+  font-size: 14px;
   color: var(--text-2);
 }
 
 .cond-attr {
-  width: 180px;
+  width: 176px;
   flex: none;
 }
 
 .cond-type {
-  width: 124px;
+  width: 128px;
   flex: none;
 }
 
 .cond-op {
-  width: 124px;
+  width: 128px;
   flex: none;
 }
 
 .cond-val {
   flex: 1;
-  min-width: 140px;
+  min-width: 144px;
 }
 
 .cond-between {
@@ -1167,7 +1153,7 @@ const batchPercent = computed(() =>
   align-items: center;
   gap: var(--s2);
   flex: 1;
-  min-width: 220px;
+  min-width: 224px;
 }
 
 .cond-sep {
@@ -1175,11 +1161,8 @@ const batchPercent = computed(() =>
   flex: none;
 }
 
-.cond-placeholder {
-  flex: 1;
-  font-size: 13px;
-  color: var(--text-2);
-  padding-left: var(--s2);
+.cond-remove {
+  margin-left: auto;
 }
 
 .ct {

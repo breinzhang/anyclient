@@ -8,6 +8,7 @@ const props = defineProps<{
   modelValue: string[];
   placeholder?: string;
   disabled?: boolean;
+  bare?: boolean;
   label?: string;
 }>();
 
@@ -42,7 +43,7 @@ function onKey(e: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="tag-input field" @click="input?.focus()">
+  <div class="tag-input field" :class="{ 'field--bare': bare }" @click="input?.focus()">
     <span v-for="(t, i) in modelValue" :key="`${t}-${i}`" class="tag reveal-host">
       <span class="tag__text mono">{{ t }}</span>
       <button
@@ -52,7 +53,7 @@ function onKey(e: KeyboardEvent) {
         :aria-label="`移除 ${t}`"
         @click.stop="removeAt(i)"
       >
-        <AppIcon name="x" :size="12" />
+        <AppIcon name="x" />
       </button>
     </span>
     <input
@@ -86,8 +87,9 @@ function onKey(e: KeyboardEvent) {
 .tag {
   display: inline-flex;
   align-items: center;
-  height: 28px;
-  padding: 0 var(--s2);
+  gap: var(--s1);
+  height: var(--control-h-sm);
+  padding: 0 var(--s2) 0 var(--s3);
   border-radius: var(--r-sm);
   background: var(--bg-fill);
   color: var(--text);
@@ -108,9 +110,8 @@ function onKey(e: KeyboardEvent) {
 .tag__remove {
   display: inline-grid;
   place-items: center;
-  width: var(--s4);
-  height: var(--s4);
-  margin-left: var(--s1);
+  width: var(--icon-frame);
+  height: var(--icon-frame);
   border-radius: 50%;
   color: var(--text-2);
 }

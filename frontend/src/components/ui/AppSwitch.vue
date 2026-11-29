@@ -61,8 +61,8 @@ html.dark .switch:not(.is-on) {
   width: var(--s5);
   height: var(--s5);
   border-radius: 50%;
-  background: #ffffff;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.24);
+  background: var(--bg-switch-knob);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
   transition: transform var(--dur) var(--ease);
 }
 

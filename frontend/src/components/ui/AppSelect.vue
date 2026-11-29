@@ -146,7 +146,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
       <span class="select__value" :class="{ 'is-placeholder': !selected }">
         {{ selected?.label ?? placeholder }}
       </span>
-      <AppIcon name="chevronDown" class="select__chevron" :size="16" />
+      <AppIcon name="chevronDown" class="select__chevron" />
     </button>
 
     <Popover
@@ -182,7 +182,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
             @click="choose(o.value)"
           >
             <span class="select__option-label">{{ o.label }}</span>
-            <AppIcon v-if="o.value === modelValue" name="check" :size="16" class="select__tick" />
+            <AppIcon v-if="o.value === modelValue" name="check" class="select__tick" />
           </li>
           <li v-if="filtered.length === 0" class="select__empty">无匹配项</li>
         </ul>

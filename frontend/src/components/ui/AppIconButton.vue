@@ -40,7 +40,7 @@ withDefaults(
   display: inline-grid;
   place-items: center;
   flex: none;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-md);
   color: var(--text-2);
   transition:
     background-color var(--dur-fast) var(--ease),
@@ -68,6 +68,7 @@ withDefaults(
 
 .icon-btn--sm {
   --_h: var(--control-h-sm);
+  border-radius: var(--r-sm);
 }
 
 .icon-btn__spinner {

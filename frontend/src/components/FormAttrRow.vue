@@ -182,6 +182,7 @@ function removeChild(i: number) {
       <AppTagInput
         v-else-if="isSet"
         v-model="attr.value as string[]"
+        bare
         class="grow"
         :placeholder="attr.type === 'SS' ? '输入后回车' : '0'"
         mono
@@ -254,7 +255,7 @@ function removeChild(i: number) {
 }
 
 .attr__line:not(:has(.attr__key)) > .attr__name {
-  margin-left: var(--s5);
+  margin-left: calc(var(--s3) + var(--s4));
 }
 
 .attr__name {
@@ -263,7 +264,7 @@ function removeChild(i: number) {
 }
 
 .attr__type {
-  width: 176px;
+  width: 196px;
   flex: none;
 }
 

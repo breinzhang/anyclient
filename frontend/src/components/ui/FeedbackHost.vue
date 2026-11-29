@@ -86,7 +86,7 @@ function confirmPrompt(d: PromptRequest) {
    reading or about to click (titles sit top-left, actions top-right). */
 .toasts {
   position: fixed;
-  bottom: var(--s10);
+  bottom: calc(40px + var(--s4));
   left: 50%;
   transform: translateX(-50%);
   z-index: 9000;
