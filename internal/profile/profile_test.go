@@ -151,7 +151,13 @@ func TestNewStoreAdoptsLegacyDir(t *testing.T) {
 		t.Run(legacyName, func(t *testing.T) {
 			home := t.TempDir()
 			t.Setenv("HOME", home)
-			legacyDir := filepath.Join(home, "Library", "Application Support", legacyName)
+			t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+			t.Setenv("AppData", filepath.Join(home, "AppData", "Roaming"))
+			configRoot, err := os.UserConfigDir()
+			if err != nil {
+				t.Fatal(err)
+			}
+			legacyDir := filepath.Join(configRoot, legacyName)
 			if err := os.MkdirAll(legacyDir, 0o700); err != nil {
 				t.Fatal(err)
 			}
