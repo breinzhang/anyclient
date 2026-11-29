@@ -1,10 +1,12 @@
 version: "2"
 run:
   timeout: 5m
-issues:
-  exclude-dirs:
-    - build    # Wails platform build helpers (Taskfiles, iOS/Android scaffolding)
-    - frontend
-    - packaging
-    - dist
-    - distribution
+linters:
+  exclusions:
+    paths:
+      - ^build/        # Wails platform build helpers
+      - ^frontend/
+      - ^packaging/
+      - ^packages/
+      - ^dist/
+      - ^distribution/

@@ -1,11 +1,9 @@
 <script setup lang="ts">
-// Single connection manager for all three services, opened through
-// openConnModal(service). Shows the list of connections first; a form
-// replaces it while creating or editing.
 import { computed, reactive, ref, watch } from "vue";
 import AppModal from "./ui/AppModal.vue";
 import AppButton from "./ui/AppButton.vue";
 import AppIconButton from "./ui/AppIconButton.vue";
+import AppIcon from "./ui/AppIcon.vue";
 import AppInput from "./ui/AppInput.vue";
 import AppNumberInput from "./ui/AppNumberInput.vue";
 import AppSegmented from "./ui/AppSegmented.vue";
@@ -33,9 +31,11 @@ import * as Redis from "../../bindings/github.com/brein/awstool/internal/redissv
 const service = computed(() => connModal.service);
 const isRedis = computed(() => service.value === "redis");
 const isS3 = computed(() => service.value === "s3");
-const title = computed(
-  () => `${service.value === "dynamodb" ? "DynamoDB" : service.value === "s3" ? "S3" : "Redis"} 连接`
-);
+const title = computed(() => {
+  const svc = service.value === "dynamodb" ? "DynamoDB" : service.value === "s3" ? "S3" : "Redis";
+  if (mode.value === "form") return `${editingName.value ? "编辑" : "新建"} ${svc} 连接`;
+  return `${svc} 连接管理`;
+});
 
 const conns = computed(() =>
   isRedis.value ? redisConns.value : isS3.value ? s3Conns.value : ddbConns.value
@@ -45,10 +45,12 @@ const active = computed(() =>
 );
 
 const mode = ref<"list" | "form">("list");
+const editingName = ref("");
 const saving = ref(false);
 const testing = ref(false);
+const formError = ref("");
+const testStatus = ref<{ ok: boolean; text: string } | null>(null);
 
-// The form always carries strings for the optional fields — an empty input is "".
 type AWSForm = Omit<AWSConn, "sessionToken"> & { sessionToken: string };
 type RedisForm = Omit<RedisConn, "username" | "password"> & { username: string; password: string };
 
@@ -73,15 +75,21 @@ const aws = reactive<AWSForm>(blankAWS());
 const redis = reactive<RedisForm>(blankRedis());
 const addrText = ref("");
 
-// Every open starts on the list, whatever was last edited.
 watch(
   () => connModal.open,
   (v) => {
-    if (v) mode.value = "list";
+    if (v) {
+      mode.value = "list";
+      formError.value = "";
+      testStatus.value = null;
+    }
   }
 );
 
 function openCreate() {
+  editingName.value = "";
+  formError.value = "";
+  testStatus.value = null;
   Object.assign(aws, blankAWS());
   Object.assign(redis, blankRedis());
   addrText.value = redis.addrs?.join("\n") ?? "";
@@ -89,6 +97,9 @@ function openCreate() {
 }
 
 function openEdit(c: AWSConn | RedisConn) {
+  editingName.value = c.name;
+  formError.value = "";
+  testStatus.value = null;
   if ("addrs" in c) {
     Object.assign(redis, JSON.parse(JSON.stringify(c)));
     addrText.value = c.addrs?.join("\n") ?? "";
@@ -116,15 +127,16 @@ function syncAddrs() {
 }
 
 async function save() {
+  formError.value = "";
   const name = (isRedis.value ? redis.name : aws.name).trim();
   if (!name) {
-    toast("连接名称必填", "error");
+    formError.value = "请填写连接名称";
     return;
   }
   if (isRedis.value) {
     syncAddrs();
     if ((redis.addrs ?? []).length === 0) {
-      toast("至少填写一个地址，如 127.0.0.1:6379", "error");
+      formError.value = "至少填写一个地址，例如 127.0.0.1:6379";
       return;
     }
   }
@@ -133,20 +145,19 @@ async function save() {
     if (isRedis.value) await ProfileSvc.SaveRedisConn({ ...redis });
     else if (isS3.value) await ProfileSvc.SaveS3Conn({ ...aws });
     else await ProfileSvc.SaveDynamoDBConn({ ...aws });
-    toast("已保存");
+    toast("已保存连接");
     await refreshConns();
-    // The first connection becomes active on its own.
     if (!active.value) await activateConn(service.value, name);
     mode.value = "list";
   } catch (e) {
-    toast(errMsg(e), "error");
+    formError.value = errMsg(e);
   } finally {
     saving.value = false;
   }
 }
 
 async function remove(c: AWSConn | RedisConn) {
-  const ok = await confirm({ title: `删除连接 ${c.name}？`, confirmText: "删除" });
+  const ok = await confirm({ title: `删除连接 ${c.name}？`, confirmText: "删除", destructive: true });
   if (!ok) return;
   try {
     if (isRedis.value) await ProfileSvc.DeleteRedisConn(c.name);
@@ -160,23 +171,25 @@ async function remove(c: AWSConn | RedisConn) {
 }
 
 async function testConn() {
+  formError.value = "";
+  testStatus.value = null;
   testing.value = true;
   try {
     let summary: string;
     if (isRedis.value) {
       syncAddrs();
       const r = await Redis.TestConn({ ...redis });
-      summary = `${r.mode} · ${r.dbSize} 个 Key`;
+      summary = `${r.mode} · ${r.dbSize} 个 Key (${r.elapsedMs}ms)`;
     } else if (isS3.value) {
       const r = await S3.TestConn({ ...aws });
-      summary = `${r.buckets} 个 Bucket`;
+      summary = `${r.buckets} 个 Bucket (${r.elapsedMs}ms)`;
     } else {
       const r = await DDB.TestConn({ ...aws });
-      summary = `${r.tables} 张表`;
+      summary = `${r.tables} 张表 (${r.elapsedMs}ms)`;
     }
-    toast(`连接正常 · ${summary}`);
+    testStatus.value = { ok: true, text: `连接成功 · ${summary}` };
   } catch (e) {
-    toast(`连接失败：${errMsg(e)}`, "error");
+    testStatus.value = { ok: false, text: `连接失败：${errMsg(e)}` };
   } finally {
     testing.value = false;
   }
@@ -194,45 +207,66 @@ function metaOf(c: AWSConn | RedisConn): string {
 </script>
 
 <template>
-  <AppModal v-model:open="connModal.open" :title="title" :width="640" :close-on-overlay="!saving" :close-on-esc="!saving">
+  <AppModal v-model:open="connModal.open" :title="title" :width="600" :close-on-overlay="!saving" :close-on-esc="!saving">
     <div v-if="mode === 'list'" class="conns">
-      <p v-if="conns.length === 0" class="conns__empty t-2">没有连接</p>
+      <div v-if="conns.length === 0" class="conns__empty">
+        <p class="t-2">尚未添加任何连接</p>
+        <AppButton variant="primary" size="sm" icon="plus" @click="openCreate">新建连接</AppButton>
+      </div>
       <div
         v-for="c in conns"
         :key="c.name"
         class="conn-row reveal-host"
         :class="{ 'is-active': c.name === active?.name }"
-        @click="void activateConn(service, c.name)"
       >
-        <span class="conn-row__dot" :class="{ 'is-on': c.name === active?.name }" />
-        <span class="conn-row__main">
-          <span class="conn-row__name">{{ c.name }}</span>
-          <span class="conn-row__meta t-2 mono">{{ metaOf(c) }}</span>
-        </span>
-        <span class="conn-row__act reveal" @click.stop>
+        <button
+          type="button"
+          class="conn-row__select"
+          @click="void activateConn(service, c.name)"
+        >
+          <span class="conn-row__dot" :class="{ 'is-on': c.name === active?.name }" />
+          <span class="conn-row__main">
+            <span class="conn-row__name">
+              <span>{{ c.name }}</span>
+              <span v-if="c.name === active?.name" class="badge badge--success">当前</span>
+            </span>
+            <span class="conn-row__meta t-2 mono">{{ metaOf(c) }}</span>
+          </span>
+        </button>
+        <span class="conn-row__act row-action">
           <AppIconButton icon="pen" :label="`编辑 ${c.name}`" size="sm" @click="openEdit(c)" />
-          <AppIconButton icon="trash" :label="`删除 ${c.name}`" size="sm" @click="remove(c)" />
+          <AppIconButton icon="trash" variant="danger" :label="`删除 ${c.name}`" size="sm" @click="remove(c)" />
         </span>
       </div>
     </div>
 
-    <div v-else class="conn-form">
-      <AppField label="名称">
+    <form v-else id="conn-modal-form" class="conn-form" @submit.prevent="save">
+      <div v-if="formError" class="error-banner" role="alert">
+        <AppIcon name="alert" :size="15" />
+        <span>{{ formError }}</span>
+      </div>
+      <div v-if="testStatus" :class="testStatus.ok ? 'success-banner' : 'error-banner'" role="status">
+        <AppIcon :name="testStatus.ok ? 'checkCircle' : 'alert'" :size="15" />
+        <span>{{ testStatus.text }}</span>
+      </div>
+
+      <AppField label="名称" required>
         <AppInput
           :model-value="isRedis ? redis.name : aws.name"
           placeholder="localstack / minio / redis-local"
           :disabled="saving"
+          required
           autofocus
           @update:model-value="(v: string) => ((isRedis ? redis : aws).name = v)"
         />
       </AppField>
 
       <template v-if="isRedis">
-        <AppField label="Cluster">
+        <AppField label="Cluster 模式">
           <AppSwitch v-model="redis.cluster" label="Cluster" :disabled="saving" />
         </AppField>
-        <AppField label="地址">
-          <AppInput v-model="addrText" type="textarea" :rows="redis.cluster ? 4 : 2" mono placeholder="127.0.0.1:6379" :disabled="saving" />
+        <AppField label="地址" required :hint="redis.cluster ? '每行一个节点地址，如 127.0.0.1:7000' : '主机与端口，如 127.0.0.1:6379'">
+          <AppInput v-model="addrText" type="textarea" :rows="redis.cluster ? 3 : 2" mono placeholder="127.0.0.1:6379" :disabled="saving" />
         </AppField>
         <AppField label="用户名">
           <AppInput v-model="redis.username" placeholder="可选" :disabled="saving" />
@@ -240,16 +274,16 @@ function metaOf(c: AWSConn | RedisConn): string {
         <AppField label="密码">
           <AppInput v-model="redis.password" type="password" reveal placeholder="可选" :disabled="saving" />
         </AppField>
-        <AppField label="DB">
+        <AppField label="DB 索引">
           <AppNumberInput v-model="redis.db" :min="0" :max="15" :disabled="saving || redis.cluster" />
         </AppField>
       </template>
 
       <template v-else>
-        <AppField label="LocalStack">
+        <AppField label="LocalStack" hint="开启后自动补全本地测试端点与凭证">
           <AppSwitch :model-value="aws.isLocalStack" label="LocalStack" :disabled="saving" @update:model-value="onLocalStack" />
         </AppField>
-        <AppField label="Endpoint">
+        <AppField label="Endpoint" hint="留空将使用标准 AWS 服务端点">
           <AppInput
             v-model="aws.endpointURL"
             mono
@@ -281,7 +315,7 @@ function metaOf(c: AWSConn | RedisConn): string {
           />
         </AppField>
       </template>
-    </div>
+    </form>
 
     <template #footer>
       <template v-if="mode === 'list'">
@@ -290,8 +324,8 @@ function metaOf(c: AWSConn | RedisConn): string {
       </template>
       <template v-else>
         <AppButton class="conn-form__test" :loading="testing" @click="testConn">测试连接</AppButton>
-        <AppButton :disabled="saving" @click="mode = 'list'">取消</AppButton>
-        <AppButton variant="primary" :loading="saving" @click="save">保存</AppButton>
+        <AppButton :disabled="saving" @click="mode = 'list'">返回列表</AppButton>
+        <AppButton type="submit" form="conn-modal-form" variant="primary" :loading="saving">保存</AppButton>
       </template>
     </template>
   </AppModal>
@@ -305,70 +339,96 @@ function metaOf(c: AWSConn | RedisConn): string {
 }
 
 .conns__empty {
-  padding: var(--s6) 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--s3);
+  padding: var(--s8) 0;
   text-align: center;
 }
 
 .conn-row {
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  height: 64px;
-  padding: 0 var(--s4);
+  gap: var(--s2);
+  padding: var(--s2) var(--s3);
   border-radius: var(--r-md);
-  cursor: pointer;
-  transition: background-color var(--dur-fast) var(--ease);
+  border: 1px solid transparent;
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    border-color var(--dur-fast) var(--ease);
 }
 
 .conn-row:hover {
   background: var(--bg-hover);
 }
 
-/* The current connection is marked by the accent dot, not a badge. */
-.conn-row.is-active .conn-row__dot {
-  background: var(--accent);
+.conn-row.is-active {
+  background: var(--bg-subtle);
+  border-color: var(--border-subtle);
+}
+
+.conn-row__select {
+  display: flex;
+  align-items: center;
+  gap: var(--s3);
+  flex: 1;
+  min-width: 0;
+  text-align: left;
 }
 
 .conn-row__dot {
-  width: var(--s2);
-  height: var(--s2);
+  width: 8px;
+  height: 8px;
   border-radius: 50%;
   flex: none;
-  background: transparent;
+  background: var(--border);
+}
+
+.conn-row__dot.is-on {
+  background: var(--success);
 }
 
 .conn-row__main {
   display: flex;
   flex-direction: column;
+  gap: 2px;
   flex: 1;
   min-width: 0;
 }
 
-.conn-row__name,
+.conn-row__name {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  font-size: var(--fs-sm);
+  font-weight: 500;
+}
+
+.conn-row.is-active .conn-row__name {
+  font-weight: 600;
+}
+
 .conn-row__meta {
-  font-size: 14px;
-  line-height: 20px;
+  font-size: var(--fs-xs);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.conn-row.is-active .conn-row__name {
-  font-weight: 500;
-}
-
 .conn-row__act {
   display: inline-flex;
-  gap: var(--s1);
+  gap: 2px;
+  flex: none;
 }
 
 .conn-form {
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
+  gap: var(--s3);
 }
 
 .conn-form__test {
-  margin-right: auto;
+  margin-inline-end: auto;
 }
 </style>

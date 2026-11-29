@@ -2,27 +2,26 @@
 import AppIcon from "./AppIcon.vue";
 import type { IconName } from "./icons";
 
-// Square icon-only button. Every use must pass a `label` — it becomes the
-// tooltip and the accessible name, since the icon alone is not a name.
 withDefaults(
   defineProps<{
     icon: IconName;
     label: string;
     size?: "sm" | "md";
+    variant?: "default" | "danger";
     disabled?: boolean;
     loading?: boolean;
     active?: boolean;
   }>(),
-  { size: "md" }
+  { size: "md", variant: "default" }
 );
 </script>
 
 <template>
   <button
     class="icon-btn"
-    :class="[`icon-btn--${size}`, { 'is-active': active }]"
+    :class="[`icon-btn--${size}`, `icon-btn--${variant}`, { 'is-active': active }]"
     type="button"
-    :disabled="disabled"
+    :disabled="disabled || loading"
     :aria-label="label"
     :title="label"
     :aria-busy="loading || undefined"
@@ -34,9 +33,9 @@ withDefaults(
 
 <style scoped>
 .icon-btn {
-  --_h: var(--control-h);
-  width: var(--_h);
-  height: var(--_h);
+  --_size: var(--control-h);
+  min-inline-size: var(--_size);
+  min-block-size: var(--_size);
   display: inline-grid;
   place-items: center;
   flex: none;
@@ -45,44 +44,62 @@ withDefaults(
   transition:
     background-color var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
+    scale var(--dur-fast) var(--ease),
     opacity var(--dur-fast) var(--ease);
 }
 
-.icon-btn:hover {
+.icon-btn:hover:not(:disabled) {
   background: var(--bg-hover);
   color: var(--text);
 }
 
-.icon-btn:active {
+.icon-btn--danger:hover:not(:disabled) {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.icon-btn:active:not(:disabled) {
   background: var(--bg-active);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .icon-btn:active:not(:disabled) {
+    scale: 0.94;
+  }
 }
 
 .icon-btn.is-active {
-  color: var(--text);
-  background: var(--bg-active);
+  color: var(--accent);
+  background: var(--accent-soft);
 }
 
 .icon-btn:disabled {
-  opacity: 0.36;
+  opacity: 0.38;
 }
 
 .icon-btn--sm {
-  --_h: var(--control-h-sm);
+  --_size: var(--control-h-sm);
   border-radius: var(--r-sm);
 }
 
 .icon-btn__spinner {
-  width: var(--s4);
-  height: var(--s4);
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   border: 2px solid currentColor;
   border-right-color: transparent;
   animation: icon-btn-spin 0.7s linear infinite;
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .icon-btn__spinner {
+    animation-duration: 3.5s;
+  }
+}
+
 @keyframes icon-btn-spin {
   to {
-    transform: rotate(360deg);
+    rotate: 360deg;
   }
 }
 </style>

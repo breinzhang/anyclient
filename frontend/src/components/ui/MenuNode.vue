@@ -3,18 +3,12 @@ import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref } from "v
 import AppIcon from "./AppIcon.vue";
 import type { MenuItem } from "../../lib/menu";
 
-// One level of a desktop dropdown menu. Levels nest by rendering <MenuNode>
-// inside each parent <li>. Hovering a parent opens its submenu after OPEN_DELAY,
-// leaving closes after CLOSE_DELAY, and moving diagonally inside the safe
-// triangle spanned by the pointer coordinate and the submenu's upper/lower edge
-// vertices holds the open submenu without switching to crossed sibling items.
 const props = withDefaults(defineProps<{ items: MenuItem[]; root?: boolean }>(), {
   root: false,
 });
 
 const emit = defineEmits<{
   (e: "select", item: MenuItem): void;
-  /** nested only — the keyboard asked the parent to fold this list */
   (e: "close-parent"): void;
 }>();
 
@@ -32,23 +26,17 @@ const openKey = ref<string | null>(null);
 const flipped = ref(new Set<string>());
 const shifts = reactive<Record<string, number>>({});
 
-let anchorPt: Pt | null = null; // pointer coordinate when leaving parent A toward submenu B
+let anchorPt: Pt | null = null;
 let openTimer: Timer;
 let openPending: string | null = null;
 let closeTimer: Timer;
 let safeStallTimer: Timer;
-const hoverPos = new Map<string, Pt>(); // last pointer position seen over each row
+const hoverPos = new Map<string, Pt>();
 
 const keyOf = (it: MenuItem) => it.id ?? it.label ?? "";
 const hasChildren = (it: MenuItem) => !!it.children?.length;
-
 const byKey = computed(() => new Map(props.items.map((it) => [keyOf(it), it])));
-
-// Rows reserve a leading column when any sibling carries an icon or a tick.
 const hasLead = computed(() => props.items.some((it) => it.icon || it.checked !== undefined));
-
-// overflow:auto clips the submenus that fly out of a list, so only a list
-// with nothing nested inside it may scroll.
 const scrolls = computed(() => !props.root && !props.items.some(hasChildren));
 
 const setLi = (k: string) => (el: unknown) => {
@@ -72,11 +60,6 @@ function clearSafeStall() {
   safeStallTimer = undefined;
 }
 
-/**
- * Expand row k. `from` is where the pointer was when the row was chosen.
- * Geometry is measured here rather than at mount: the popover is positioned
- * one paint after its content mounts, so early measurements would be stale.
- */
 function expand(k: string, from: Pt | null) {
   clearOpen();
   clearClose();
@@ -107,8 +90,6 @@ function scheduleClose() {
   closeTimer = setTimeout(fold, CLOSE_DELAY);
 }
 
-// --- geometry ---------------------------------------------------------------
-
 function sign(px: number, py: number, a: Pt, b: Pt) {
   return (px - b.x) * (a.y - b.y) - (a.x - b.x) * (py - b.y);
 }
@@ -122,11 +103,6 @@ function inTriangle(p: Pt, a: Pt, b: Pt, c: Pt) {
   return !(neg && pos);
 }
 
-/**
- * Safe triangle between `anchorPt` and the submenu's upper/lower near-edge
- * corners. While the pointer moves inside it toward submenu B, hold B open and
- * defer switching to crossed sibling items.
- */
 function inSafeTriangle(p: Pt, li: HTMLLIElement): boolean {
   if (!anchorPt) return false;
   const sub = li.querySelector(":scope > ul");
@@ -136,7 +112,6 @@ function inSafeTriangle(p: Pt, li: HTMLLIElement): boolean {
   return inTriangle(p, anchorPt, { x: edgeX, y: r.top - 4 }, { x: edgeX, y: r.bottom + 4 });
 }
 
-/** Pick the side with room and keep the submenu inside the viewport. */
 function layout(k: string) {
   const li = liEls.get(k);
   const sub = li?.querySelector<HTMLElement>(":scope > ul");
@@ -166,8 +141,6 @@ function onResize() {
   layoutAll();
 }
 
-// --- pointer ----------------------------------------------------------------
-
 function onMove(e: MouseEvent) {
   const target = e.target as Element;
   const li = target.closest("li");
@@ -191,7 +164,6 @@ function onMove(e: MouseEvent) {
         clearSafeStall();
         return;
       }
-      // On the way to the submenu: hold it and defer switching to crossed rows.
       if (inSafeTriangle(p, openLi)) {
         const isFlipped = flipped.value.has(openKey.value);
         if (!anchorPt || (isFlipped ? p.x < anchorPt.x : p.x > anchorPt.x)) {
@@ -241,8 +213,6 @@ function onClick(it: MenuItem) {
   emit("select", it);
 }
 
-// --- keyboard ---------------------------------------------------------------
-
 function directButtons(): HTMLButtonElement[] {
   return Array.from(ulEl.value?.querySelectorAll<HTMLButtonElement>(":scope > li > button:not(:disabled)") ?? []);
 }
@@ -268,7 +238,7 @@ function foldChild(k: string) {
 
 function onKeydown(e: KeyboardEvent) {
   const focused = ulEl.value?.querySelector<HTMLButtonElement>(":scope > li > button:focus");
-  if (!focused) return; // the key belongs to a nested level
+  if (!focused) return;
   e.stopPropagation();
   const buttons = directButtons();
   const i = buttons.indexOf(focused);
@@ -290,6 +260,12 @@ function onKeydown(e: KeyboardEvent) {
       }
       break;
     case "ArrowLeft":
+      if (!props.root) {
+        e.preventDefault();
+        emit("close-parent");
+      }
+      break;
+    case "Escape":
       if (!props.root) {
         e.preventDefault();
         emit("close-parent");
@@ -330,65 +306,69 @@ defineExpose({ focusFirst });
     @mouseleave="onMouseLeave"
     @keydown="onKeydown"
   >
-    <li
-      v-for="it in items"
-      :key="keyOf(it)"
-      :ref="setLi(keyOf(it))"
-      class="menu-item"
-      :class="{
-        'is-open': openKey === keyOf(it),
-        'is-flipped': flipped.has(keyOf(it)),
-        'is-info': it.info,
-        'is-group-start': it.separator,
-      }"
-      :data-key="keyOf(it)"
-      :style="{ '--shift': `${shifts[keyOf(it)] ?? 0}px` }"
-    >
-      <button
-        type="button"
-        class="menu-btn"
-        role="menuitem"
-        :disabled="it.disabled"
-        :aria-haspopup="hasChildren(it) || undefined"
-        :aria-expanded="hasChildren(it) ? openKey === keyOf(it) : undefined"
-        tabindex="-1"
-        @click="onClick(it)"
+    <template v-for="(it, idx) in items" :key="keyOf(it)">
+      <li v-if="it.separator && idx > 0" role="none" class="menu-sep-row">
+        <hr class="menu-sep" />
+      </li>
+      <li
+        :ref="setLi(keyOf(it))"
+        role="none"
+        class="menu-item"
+        :class="{
+          'is-open': openKey === keyOf(it),
+          'is-flipped': flipped.has(keyOf(it)),
+          'is-info': it.info,
+          'is-danger': it.danger,
+        }"
+        :data-key="keyOf(it)"
+        :style="{ '--shift': `${shifts[keyOf(it)] ?? 0}px` }"
       >
-        <span v-if="hasLead" class="menu-lead">
-          <AppIcon v-if="it.checked" name="check" class="menu-check" />
-          <AppIcon v-else-if="it.icon" :name="it.icon" />
-        </span>
-        <span class="menu-label">{{ it.label }}</span>
-        <AppIcon v-if="hasChildren(it)" name="chevronRight" class="menu-arrow" />
-      </button>
-      <MenuNode
-        v-if="hasChildren(it)"
-        :items="it.children!"
-        @select="emit('select', $event)"
-        @close-parent="foldChild(keyOf(it))"
-      />
-    </li>
+        <button
+          type="button"
+          class="menu-btn"
+          role="menuitem"
+          :disabled="it.disabled"
+          :aria-haspopup="hasChildren(it) || undefined"
+          :aria-expanded="hasChildren(it) ? openKey === keyOf(it) : undefined"
+          tabindex="-1"
+          @click="onClick(it)"
+        >
+          <span v-if="hasLead" class="menu-lead">
+            <AppIcon v-if="it.checked" name="check" class="menu-check" />
+            <AppIcon v-else-if="it.icon" :name="it.icon" />
+          </span>
+          <span class="menu-label">{{ it.label }}</span>
+          <AppIcon v-if="hasChildren(it)" name="chevronRight" class="menu-arrow" />
+        </button>
+        <MenuNode
+          v-if="hasChildren(it)"
+          :items="it.children!"
+          @select="emit('select', $event)"
+          @close-parent="foldChild(keyOf(it))"
+        />
+      </li>
+    </template>
   </ul>
 </template>
 
 <style scoped>
 .menu {
-  min-width: 208px;
-  padding: var(--s2);
+  min-width: 184px;
+  padding: var(--s1);
 }
 
 .menu--root {
   position: relative;
 }
 
-/* Submenus are always laid out (hidden) so their size is known before they open. */
 .menu--sub {
   position: absolute;
-  top: calc(-1 * var(--s2));
+  top: calc(-1 * var(--s1));
   left: 100%;
   z-index: 1;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--r-lg);
-  background: var(--bg-menu);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
   visibility: hidden;
   opacity: 0;
@@ -431,24 +411,31 @@ defineExpose({ focusFirst });
   right: 100%;
 }
 
-.menu-item.is-group-start {
-  margin-top: var(--s3);
+.menu-sep-row {
+  padding: var(--s1) var(--s1);
+}
+
+.menu-sep {
+  height: 1px;
+  background: var(--border-subtle);
 }
 
 .menu-btn {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   width: 100%;
-  height: var(--control-h);
-  padding: 0 var(--s3);
+  min-block-size: 1.875rem;
+  padding: 0.25rem var(--s2);
   border-radius: var(--r-sm);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 400;
   color: var(--text);
   text-align: left;
   white-space: nowrap;
-  transition: background-color var(--dur-fast) var(--ease);
+  transition:
+    background-color var(--dur-fast) var(--ease),
+    color var(--dur-fast) var(--ease);
 }
 
 .menu-btn:hover:not(:disabled),
@@ -456,7 +443,21 @@ defineExpose({ focusFirst });
   background: var(--bg-hover);
 }
 
+.menu-item.is-danger .menu-btn {
+  color: var(--danger);
+}
+
+.menu-item.is-danger .menu-btn:hover:not(:disabled),
+.menu-item.is-danger .menu-btn:focus-visible {
+  background: var(--danger-soft);
+}
+
+.menu-item.is-danger .menu-lead {
+  color: var(--danger);
+}
+
 .menu-item.is-info .menu-btn {
+  font-size: var(--fs-xs);
   color: var(--text-2);
   cursor: default;
 }
@@ -466,7 +467,7 @@ defineExpose({ focusFirst });
 }
 
 .menu-btn:disabled {
-  opacity: 0.36;
+  opacity: 0.38;
 }
 
 .menu-lead {
@@ -491,6 +492,6 @@ defineExpose({ focusFirst });
 
 .menu-arrow {
   color: var(--text-2);
-  margin-right: calc(-1 * var(--s1));
+  margin-inline-end: calc(-1 * var(--s1));
 }
 </style>

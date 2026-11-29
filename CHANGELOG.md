@@ -33,8 +33,8 @@ First public release.
   string, hash, list, set, zset and stream values; server overview with mode,
   version, memory and key count.
 - Dark and light themes.
-- Installers for macOS (DMG), Windows (NSIS) and Linux (deb/rpm), an npm
-  launcher with per-platform packages, and a Homebrew cask.
+- Installers for macOS Apple Silicon (DMG / ZIP) and Windows x64 (NSIS /
+  portable ZIP), plus an npm launcher with per-platform packages.
 
 [Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.1.0...HEAD
 [0.1.0]: https://github.com/breinzhang/anyclient/releases/tag/v0.1.0

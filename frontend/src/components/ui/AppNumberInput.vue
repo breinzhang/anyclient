@@ -1,8 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from "vue";
+import { inject, ref, watch } from "vue";
+import { FIELD_CTX } from "../../lib/fieldContext";
 
-// Numeric input built on a text field so the value can be empty (null).
-// Arrow keys step by `step`; typing anything unparsable keeps the last value.
 const props = withDefaults(
   defineProps<{
     modelValue: number | null;
@@ -27,6 +26,7 @@ const emit = defineEmits<{
   (e: "focus", ev: FocusEvent): void;
 }>();
 
+const fieldCtx = inject(FIELD_CTX, null);
 const el = ref<HTMLInputElement | null>(null);
 const text = ref(props.modelValue === null ? "" : String(props.modelValue));
 
@@ -50,22 +50,30 @@ function commit(s: string) {
 
 function onInput(s: string) {
   text.value = s;
-  // Only push complete numbers while typing; "-"/"1e" are still being typed.
   if (s.trim() !== "" && Number.isFinite(Number(s))) commit(s);
 }
 
-function onKeydown(e: KeyboardEvent, dir: -1 | 1) {
+function onStep(e: KeyboardEvent, dir: -1 | 1) {
   const base = props.modelValue ?? props.min ?? 0;
   emit("update:modelValue", clamp(base + dir * props.step));
   e.preventDefault();
+}
+
+function onKeydown(e: KeyboardEvent) {
+  if (e.key === "Enter") {
+    if (e.isComposing || e.keyCode === 229) return;
+    emit("enter", e);
+  } else if (e.key === "ArrowUp") {
+    onStep(e, 1);
+  } else if (e.key === "ArrowDown") {
+    onStep(e, -1);
+  }
 }
 
 function focus() {
   el.value?.focus();
 }
 
-// Follow external changes (stepping, reset), but leave a value the user is
-// still typing alone so "1e" or a trailing "." isn't clobbered.
 watch(
   () => props.modelValue,
   (v) => {
@@ -79,6 +87,7 @@ defineExpose({ focus });
 
 <template>
   <input
+    :id="fieldCtx?.id"
     ref="el"
     :value="text"
     class="field"
@@ -88,13 +97,12 @@ defineExpose({ focus });
     :placeholder="placeholder"
     :disabled="disabled"
     :aria-label="label"
+    :aria-describedby="fieldCtx?.describedBy.value"
     spellcheck="false"
     autocomplete="off"
     @input="onInput(($event.target as HTMLInputElement).value)"
     @focus="emit('focus', $event)"
     @blur="commit(($event.target as HTMLInputElement).value); emit('blur', $event)"
-    @keydown.enter="$emit('enter', $event)"
-    @keydown.up.prevent="onKeydown($event, 1)"
-    @keydown.down.prevent="onKeydown($event, -1)"
+    @keydown="onKeydown"
   />
 </template>

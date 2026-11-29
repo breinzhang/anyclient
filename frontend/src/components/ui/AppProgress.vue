@@ -1,59 +1,88 @@
 <script setup lang="ts">
-// Slim progress line for transfers and batch writes.
-withDefaults(
+import { computed } from "vue";
+
+const props = withDefaults(
   defineProps<{
-    /** 0–100; omit together with `indeterminate` for a looping bar. */
     value?: number;
     indeterminate?: boolean;
+    label?: string;
   }>(),
-  { value: 0 }
+  { value: 0, label: "进度" }
 );
+
+const clamped = computed(() => Math.max(0, Math.min(100, props.value)));
 </script>
 
 <template>
-  <div
+  <progress
     class="progress"
-    :class="{ 'is-indeterminate': indeterminate }"
-    role="progressbar"
-    :aria-valuenow="indeterminate ? undefined : Math.round(value)"
-    aria-valuemin="0"
-    aria-valuemax="100"
-  >
-    <div class="progress__bar" :style="{ width: indeterminate ? '40%' : `${Math.max(0, Math.min(100, value))}%` }" />
-  </div>
+    :value="indeterminate ? undefined : clamped"
+    max="100"
+    :aria-label="label"
+  />
 </template>
 
 <style scoped>
 .progress {
-  position: relative;
+  appearance: none;
+  -webkit-appearance: none;
+  display: block;
   width: 100%;
-  height: var(--s2);
-  border-radius: var(--r-sm);
-  background: var(--bg-fill);
-  overflow: hidden;
+  height: 6px;
+  border: 0 solid;
+  border-radius: 999px;
+  background: var(--bg-fill-active);
+  overflow: clip;
+  container-type: inline-size;
+  --progress-bar-indeterminate-size: 32%;
+  --progress-bar-indeterminate-duration: 1.4s;
 }
 
-html.dark .progress {
-  background: rgba(255, 255, 255, 0.12);
+@media (prefers-reduced-motion: reduce) {
+  .progress {
+    --progress-bar-indeterminate-duration: 10s;
+  }
 }
 
-.progress__bar {
-  height: 100%;
-  border-radius: inherit;
+.progress::-webkit-progress-bar {
+  background: transparent;
+}
+
+.progress::-webkit-progress-value {
   background: var(--accent);
-  transition: width var(--dur) var(--ease);
+  border-radius: 999px;
+  transition: inline-size var(--dur) var(--ease);
 }
 
-.is-indeterminate .progress__bar {
-  animation: progress-slide 1.2s var(--ease) infinite;
+.progress::-moz-progress-bar {
+  background: var(--accent);
+  border-radius: 999px;
+  transition: inline-size var(--dur) var(--ease);
 }
 
-@keyframes progress-slide {
+.progress:indeterminate {
+  --progress-bar-animation: progress-bar-indeterminate var(--progress-bar-indeterminate-duration) infinite linear;
+}
+
+.progress:indeterminate::-webkit-progress-value {
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+.progress:indeterminate::-moz-progress-bar {
+  animation: var(--progress-bar-animation, revert-rule);
+}
+
+@keyframes progress-bar-indeterminate {
+  from,
+  to {
+    inline-size: var(--progress-bar-indeterminate-size);
+    margin-right: auto;
+  }
   from {
-    transform: translateX(-110%);
+    translate: -100%;
   }
   to {
-    transform: translateX(260%);
+    translate: 100cqi;
   }
 }
 </style>

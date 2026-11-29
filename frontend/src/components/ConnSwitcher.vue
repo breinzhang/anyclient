@@ -21,11 +21,8 @@ import * as S3 from "../../bindings/github.com/brein/awstool/internal/s3svc/serv
 import * as Redis from "../../bindings/github.com/brein/awstool/internal/redissvc/service";
 import type { AWSConn, RedisConn } from "../../bindings/github.com/brein/awstool/internal/profile/models";
 
-// Connection picker at the top of a view's list column. The active connection
-// is the button's own label, so no "current" badge is needed anywhere else.
 const props = defineProps<{
   service: ServiceKey;
-  /** One line of server facts (version, memory…) shown at the top of the menu. */
   summary?: string;
 }>();
 
@@ -75,7 +72,7 @@ const items = computed<MenuItem[]>(() => [
     onSelect: () => void activateConn(props.service, c.name),
   })),
   {
-    label: "测试连接",
+    label: "测试当前连接",
     icon: "link",
     disabled: !active.value,
     separator: conns.value.length > 0,
@@ -86,9 +83,17 @@ const items = computed<MenuItem[]>(() => [
 </script>
 
 <template>
-  <button class="conn-switch" type="button" :class="{ 'is-empty': !active }" @click="toggle($event)">
+  <button
+    class="conn-switch"
+    type="button"
+    :class="{ 'is-empty': !active }"
+    aria-haspopup="menu"
+    :aria-expanded="open"
+    @click="toggle($event)"
+  >
+    <span class="status-dot" :class="{ 'is-online': !!active }" />
     <span class="conn-switch__name">{{ active?.name ?? "选择连接" }}</span>
-    <AppIcon name="chevronDown" class="conn-switch__chevron" />
+    <AppIcon name="chevronDown" :size="14" class="conn-switch__chevron" />
   </button>
   <AppMenu v-model:open="open" :anchor="anchor" :items="items" />
 </template>
@@ -100,18 +105,24 @@ const items = computed<MenuItem[]>(() => [
   gap: var(--s2);
   flex: 1;
   min-width: 0;
-  height: var(--control-h);
-  padding: 0 var(--s3);
+  min-block-size: var(--control-h);
+  padding: 0 var(--s2);
   border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg);
   color: var(--text);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   text-align: left;
-  transition: background-color var(--dur-fast) var(--ease);
+  box-shadow: var(--shadow-sm);
+  transition:
+    border-color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
 .conn-switch:hover {
-  background: var(--bg-hover);
+  border-color: var(--border);
+  background: var(--bg-field);
 }
 
 .conn-switch.is-empty {
@@ -128,6 +139,6 @@ const items = computed<MenuItem[]>(() => [
 }
 
 .conn-switch__chevron {
-  color: var(--text-2);
+  color: var(--text-3);
 }
 </style>

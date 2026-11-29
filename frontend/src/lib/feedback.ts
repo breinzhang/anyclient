@@ -1,10 +1,6 @@
 import { reactive } from "vue";
 import type { IconName } from "../components/ui/icons";
 
-// Imperative feedback: toasts and dialogs rendered once by <FeedbackHost>, so
-// any view can call toast() / confirm() / prompt() without threading a
-// provider through the tree.
-
 export type ToastType = "success" | "error" | "info";
 
 export interface Toast {
@@ -19,6 +15,7 @@ export interface ConfirmOptions {
   confirmText?: string;
   cancelText?: string;
   icon?: IconName;
+  destructive?: boolean;
 }
 
 export interface PromptOptions {
@@ -38,9 +35,10 @@ export interface PromptRequest extends PromptOptions {
   resolve: (v: string | null) => void;
 }
 
-interface ConfirmRequest extends ConfirmOptions {
+export interface ConfirmRequest extends ConfirmOptions {
   id: number;
   cancelText?: string;
+  destructive: boolean;
   resolve: (ok: boolean) => void;
 }
 
@@ -49,17 +47,42 @@ export const dialogs = reactive<Array<ConfirmRequest | PromptRequest>>([]);
 
 let seq = 0;
 
-// Errors linger longer: they usually carry a message worth reading twice.
-const DURATION: Record<ToastType, number> = { success: 2400, info: 3000, error: 5200 };
+const DURATION: Record<ToastType, number> = { success: 2800, info: 3200, error: 5500 };
+const timers = new Map<number, { timer: number; type: ToastType; startedAt: number; remaining: number }>();
+
+function scheduleDismiss(id: number, delay: number, type: ToastType) {
+  const existing = timers.get(id);
+  if (existing) window.clearTimeout(existing.timer);
+  const timer = window.setTimeout(() => dismissToast(id), delay);
+  timers.set(id, { timer, type, startedAt: Date.now(), remaining: delay });
+}
 
 export function toast(message: string, type: ToastType = "success") {
   const id = ++seq;
   toasts.push({ id, type, message });
-  window.setTimeout(() => dismissToast(id), DURATION[type]);
+  scheduleDismiss(id, DURATION[type], type);
   return id;
 }
 
+export function pauseToast(id: number) {
+  const entry = timers.get(id);
+  if (!entry) return;
+  window.clearTimeout(entry.timer);
+  entry.remaining = Math.max(400, entry.remaining - (Date.now() - entry.startedAt));
+}
+
+export function resumeToast(id: number) {
+  const entry = timers.get(id);
+  if (!entry) return;
+  scheduleDismiss(id, entry.remaining, entry.type);
+}
+
 export function dismissToast(id: number) {
+  const entry = timers.get(id);
+  if (entry) {
+    window.clearTimeout(entry.timer);
+    timers.delete(id);
+  }
   const i = toasts.findIndex((t) => t.id === id);
   if (i !== -1) toasts.splice(i, 1);
 }
@@ -68,14 +91,13 @@ export function isConfirm(d: ConfirmRequest | PromptRequest): d is ConfirmReques
   return !("label" in d);
 }
 
-/** Ask yes/no. Resolves false when cancelled. */
 export function confirm(opts: ConfirmOptions): Promise<boolean> {
+  const destructive = opts.destructive ?? /删除|移除|清空/.test(opts.confirmText ?? opts.title);
   return new Promise((resolve) => {
-    dialogs.push({ id: ++seq, cancelText: "取消", confirmText: "确认", ...opts, resolve });
+    dialogs.push({ id: ++seq, cancelText: "取消", confirmText: "确认", destructive, ...opts, resolve });
   });
 }
 
-/** Ask for one value. Resolves null when cancelled. */
 export function prompt(opts: PromptOptions): Promise<string | null> {
   return new Promise((resolve) => {
     dialogs.push({ id: ++seq, confirmText: "确认", ...opts, resolve });
@@ -90,7 +112,6 @@ function settle(id: number, value: boolean | string | null) {
   else d.resolve(typeof value === "string" ? value : null);
 }
 
-/** Confirm the dialog. Returns false (and leaves it open) on invalid input. */
 export function acceptDialog(d: ConfirmRequest | PromptRequest, value?: string) {
   if (!isConfirm(d) && d.kind === "number" && value && !/^\d+$/.test(value.trim())) {
     return false;

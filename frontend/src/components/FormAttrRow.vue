@@ -13,7 +13,6 @@ const props = withDefaults(
     attr: FormAttr;
     hashKey?: string;
     rangeKey?: string;
-    /** false when the row is a list element (no name field) */
     showName?: boolean;
     level?: number;
     readonly?: boolean;
@@ -36,16 +35,12 @@ const typeOptions: SelectOption[] = [
   { label: "Binary Set (BS)", value: "BS" },
 ];
 
-// Key attributes are part of the item's identity: locked, and marked with the
-// accent dot rather than a HASH / RANGE badge.
 const isKey = computed(() => {
   if (props.hashKey && props.attr.name === props.hashKey) return "hash";
   if (props.rangeKey && props.attr.name === props.rangeKey) return "range";
   return null;
 });
 
-// A List whose elements all share one primitive type converts losslessly to a
-// Set (SS/NS/BS); offer that as a one-click action while it applies.
 const setSuggestion = computed(() => {
   if (props.attr.type !== "L") return null;
   const kids = props.attr.children ?? [];
@@ -127,25 +122,23 @@ const b64Size = computed(() => {
 const isSet = computed(() => ["SS", "NS", "BS"].includes(props.attr.type));
 const isContainer = computed(() => props.attr.type === "L" || props.attr.type === "M");
 const isList = computed(() => props.attr.type === "L");
-
-function addChild() {
-  props.attr.children?.push(blankChild());
-}
-
-function removeChild(i: number) {
-  props.attr.children?.splice(i, 1);
-}
 </script>
 
 <template>
   <div class="attr" :class="{ 'is-nested': level > 0 }">
     <div class="attr__line reveal-host">
-      <span v-if="isKey" class="attr__key" :title="isKey === 'hash' ? '分区键' : '排序键'" />
+      <span v-if="showName" class="attr__key-slot">
+        <span v-if="isKey" class="badge badge--mono" :class="isKey === 'hash' ? 'badge--pk' : 'badge--sk'" :title="isKey === 'hash' ? '分区键' : '排序键'">
+          {{ isKey === "hash" ? "PK" : "SK" }}
+        </span>
+      </span>
+
       <AppInput
         v-if="showName"
         v-model="attr.name"
         bare
         mono
+        size="sm"
         class="attr__name"
         placeholder="属性名"
         :disabled="isKey !== null || readonly"
@@ -154,6 +147,7 @@ function removeChild(i: number) {
       <AppSelect
         :model-value="attr.type"
         :options="typeOptions"
+        size="sm"
         class="attr__type"
         label="属性类型"
         bare
@@ -165,6 +159,7 @@ function removeChild(i: number) {
         v-if="attr.type === 'S' || attr.type === 'N'"
         v-model="attr.value as string"
         bare
+        size="sm"
         class="grow"
         :mono="attr.type === 'N'"
         :placeholder="attr.type === 'N' ? '0' : '文本'"
@@ -172,20 +167,19 @@ function removeChild(i: number) {
         aria-label="属性值"
       />
       <template v-else-if="attr.type === 'B'">
-        <AppInput v-model="attr.value as string" bare mono class="grow" placeholder="base64" :disabled="readonly" aria-label="属性值" />
+        <AppInput v-model="attr.value as string" bare mono size="sm" class="grow" placeholder="base64" :disabled="readonly" aria-label="属性值" />
         <span v-if="b64Size" class="attr__size t-2">{{ b64Size }}</span>
         <AppButton v-if="!readonly" size="sm" @click="pickFile">选择文件</AppButton>
         <input ref="fileInput" type="file" hidden @change="onFileChosen" />
       </template>
       <AppSwitch v-else-if="attr.type === 'BOOL'" v-model="attr.value as boolean" label="布尔值" :disabled="readonly" />
-      <span v-else-if="attr.type === 'NULL'" class="attr__null t-2 mono">NULL</span>
+      <span v-else-if="attr.type === 'NULL'" class="attr__null badge badge--mono">NULL</span>
       <AppTagInput
         v-else-if="isSet"
         v-model="attr.value as string[]"
         bare
         class="grow"
         :placeholder="attr.type === 'SS' ? '输入后回车' : '0'"
-        mono
         label="集合成员"
         :disabled="readonly"
       />
@@ -193,18 +187,18 @@ function removeChild(i: number) {
         <AppButton v-if="setSuggestion && !readonly" size="sm" variant="ghost" @click="convertToSet">
           转为 {{ setSuggestion }}
         </AppButton>
-        <AppButton v-if="!readonly" size="sm" variant="ghost" icon="plus" @click="addChild">
+        <AppButton v-if="!readonly" size="sm" variant="secondary" icon="plus" @click="attr.children?.push(blankChild())">
           {{ isList ? "元素" : "属性" }}
         </AppButton>
       </template>
 
-      <!-- Key attributes are part of the item's identity and cannot be removed. -->
       <AppIconButton
         v-if="(level > 0 || showName) && !readonly && isKey === null"
         icon="x"
+        variant="danger"
         label="删除属性"
         size="sm"
-        class="reveal"
+        class="row-action"
         @click="emit('remove')"
       />
     </div>
@@ -219,9 +213,9 @@ function removeChild(i: number) {
         :show-name="attr.type === 'M'"
         :level="level + 1"
         :readonly="readonly"
-        @remove="removeChild(i)"
+        @remove="attr.children?.splice(i, 1)"
       />
-      <div v-if="attr.children.length === 0" class="attr__empty t-2 mono">[]</div>
+      <div v-if="attr.children.length === 0" class="attr__empty t-3 mono">空容器 []</div>
     </div>
   </div>
 </template>
@@ -230,41 +224,40 @@ function removeChild(i: number) {
 .attr {
   display: flex;
   flex-direction: column;
-  gap: var(--s1);
+  gap: 4px;
 }
 
 .attr__line {
   display: flex;
   align-items: center;
   gap: var(--s2);
-  min-height: var(--control-h);
+  min-block-size: var(--control-h-sm);
 }
 
-/* Nesting is expressed by indentation alone — no rules or boxes. */
 .attr__children {
-  padding-left: var(--s8);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  margin-inline-start: var(--s4);
+  padding-inline-start: var(--s3);
+  border-inline-start: 2px solid var(--border-subtle);
 }
 
-.attr__key {
-  width: var(--s2);
-  height: var(--s2);
-  margin-left: var(--s3);
-  border-radius: 50%;
+.attr__key-slot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
   flex: none;
-  background: var(--accent);
-}
-
-.attr__line:not(:has(.attr__key)) > .attr__name {
-  margin-left: calc(var(--s3) + var(--s4));
 }
 
 .attr__name {
-  width: 200px;
+  width: 176px;
   flex: none;
 }
 
 .attr__type {
-  width: 196px;
+  width: 164px;
   flex: none;
 }
 
@@ -274,10 +267,16 @@ function removeChild(i: number) {
 }
 
 .attr__size {
+  font-size: var(--fs-xs);
   white-space: nowrap;
 }
 
 .attr__null {
-  padding-left: var(--s2);
+  margin-inline-end: auto;
+}
+
+.attr__empty {
+  font-size: var(--fs-xs);
+  padding: 2px var(--s2);
 }
 </style>

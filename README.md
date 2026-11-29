@@ -18,7 +18,6 @@ a local Redis and a real AWS account can coexist and be switched between in one 
 
 ## Contents
 
-- [Screenshots](#screenshots)
 - [Features](#features)
 - [Installation](#installation)
 - [Quick start](#quick-start)
@@ -26,16 +25,7 @@ a local Redis and a real AWS account can coexist and be switched between in one 
 - [Development](#development)
 - [Releasing](#releasing)
 - [Known limitations](#known-limitations)
-- [Contributing](#contributing)
 - [License](#license)
-
-## Screenshots
-
-| DynamoDB | S3 |
-| --- | --- |
-| ![DynamoDB items in a table](docs/images/dynamodb.png) | ![S3 bucket with folders and objects](docs/images/s3.png) |
-| **Redis** | **Connections** |
-| ![Redis sorted-set editor](docs/images/redis.png) | ![New connection form](docs/images/connections.png) |
 
 ## Features
 
@@ -159,8 +149,7 @@ for all AWS services, is migrated on the next start.
   go install github.com/go-task/task/v3/cmd/task@latest
   ```
 
-- macOS: Xcode Command Line Tools. Linux: a C compiler with `libgtk-4-dev` and
-  `libwebkitgtk-6.0-dev`.
+- macOS: Xcode Command Line Tools.
 
 ### Run and build
 
@@ -211,12 +200,11 @@ internal/s3svc           S3: buckets, objects, transfer progress
 internal/redissvc        Redis: SCAN, typed key editing, TTL (standalone and cluster)
 internal/itemedit        conversion between JSON, DynamoDB JSON and form attributes
 internal/httpdev         HTTP transport for browser debugging
-frontend/src             Vue 3 + Naive UI + CodeMirror 6
+frontend/src             Vue 3 + in-house UI kit + CodeMirror 6
 frontend/bindings        generated TypeScript bindings; do not edit
 build/                   Wails build assets and per-platform packaging
-packaging/               npm and Homebrew package templates
+packaging/               npm package templates
 scripts/release/         build and release automation
-docs/DEVELOPMENT.md      architecture and conventions (简体中文)
 ```
 
 ## Releasing
@@ -226,9 +214,6 @@ jobs (`macos-arm64` and `windows-x64`) produce the installers, which are then as
 to GitHub Releases and npm (trusted publishing, no token stored). A manual run only builds and
 attaches the distribution for inspection unless *Publish* is ticked.
 
-The one-time setup and the whole procedure, including troubleshooting, are in
-[docs/RELEASING.md](docs/RELEASING.md) (简体中文).
-
 ## Known limitations
 
 - The interface is Simplified Chinese only.
@@ -236,15 +221,7 @@ The one-time setup and the whole procedure, including troubleshooting, are in
   credential store is not implemented.
 - The installers are not signed with an Apple Developer certificate or a Windows code-signing
   certificate, hence the warnings on first launch.
-- Linux needs GTK 4 and WebKitGTK 6.0, which older distributions do not provide; the package
-  names are in the table above.
 - There is no automatic update; update through the channel you installed from.
-
-## Contributing
-
-Bug reports and pull requests are welcome. [CONTRIBUTING.md](CONTRIBUTING.md) explains the
-development setup, the project conventions and how to get your changes merged. For a security
-issue, please follow [SECURITY.md](SECURITY.md) instead of opening a public issue.
 
 ## License
 
@@ -252,5 +229,5 @@ issue, please follow [SECURITY.md](SECURITY.md) instead of opening a public issu
 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md).
 
 anyclient is built with [Wails](https://v3.wails.io), [Vue 3](https://vuejs.org),
-[Naive UI](https://www.naiveui.com), [CodeMirror 6](https://codemirror.net), the
+[CodeMirror 6](https://codemirror.net), the
 [AWS SDK for Go v2](https://github.com/aws/aws-sdk-go-v2) and [go-redis](https://github.com/redis/go-redis).

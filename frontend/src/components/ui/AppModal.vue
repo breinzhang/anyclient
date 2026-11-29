@@ -1,15 +1,14 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
-import { nextZ } from "./zindex";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from "vue";
+import AppIconButton from "./AppIconButton.vue";
+import { closeDialogWithFallback } from "../../lib/topLayer";
 
-// Centre-screen dialog surface. Radius grows with width (16 → 40px) so a
-// small confirm is crisp and a large editor feels like a sheet. Focus is
-// trapped inside while open; Escape and overlay press close it unless told
-// not to (e.g. while a save is in flight).
+// Native top-layer modal <dialog> with closedby light-dismiss + Safari/Firefox fallbacks.
 const props = withDefaults(
   defineProps<{
     open: boolean;
     title?: string;
+    subtitle?: string;
     width?: number;
     closeOnOverlay?: boolean;
     closeOnEsc?: boolean;
@@ -22,160 +21,258 @@ const emit = defineEmits<{
   (e: "close"): void;
 }>();
 
-const overlay = ref<HTMLElement | null>(null);
-const panel = ref<HTMLElement | null>(null);
-const zIndex = ref(0);
+const dialogEl = ref<HTMLDialogElement | null>(null);
+const titleId = useId();
+const closedBySupported = typeof HTMLDialogElement !== "undefined" && "closedBy" in HTMLDialogElement.prototype;
 
-const radius = computed(() => {
-  if (props.width <= 480) return "var(--r-lg)";
-  if (props.width <= 720) return "var(--r-xl)";
-  if (props.width < 960) return "var(--r-2xl)";
-  return "var(--r-3xl)";
+const closedByValue = computed(() => {
+  if (!props.closeOnEsc) return "none";
+  return props.closeOnOverlay ? "any" : "closerequest";
 });
 
-function close() {
-  emit("update:open", false);
-  emit("close");
+let syncingFromClose = false;
+
+async function requestClose() {
+  const el = dialogEl.value;
+  if (!el || !el.open) return;
+  await closeDialogWithFallback(el);
 }
 
-function focusables(): HTMLElement[] {
-  if (!panel.value) return [];
-  return Array.from(
-    panel.value.querySelectorAll<HTMLElement>(
-      'button:not([disabled]), input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
-    )
-  ).filter((el) => el.offsetParent !== null && !el.closest(".reveal:not(.is-visible)"));
+function onCancel(e: Event) {
+  e.preventDefault();
+  if (!props.closeOnEsc) return;
+  void requestClose();
 }
 
-// Focus the field the caller marked, else the first control, else the panel.
-async function focusInitial() {
-  await nextTick();
-  const target =
-    panel.value?.querySelector<HTMLElement>("[autofocus]") ??
-    focusables()[0] ??
-    panel.value;
-  target?.focus({ preventScroll: true });
+function onNativeClose() {
+  const el = dialogEl.value;
+  if (el) el.returnValue = "";
+  if (props.open) {
+    syncingFromClose = true;
+    emit("update:open", false);
+    emit("close");
+    void nextTick(() => {
+      syncingFromClose = false;
+    });
+  }
 }
 
-function onKeydown(e: KeyboardEvent) {
-  // Stacked dialogs: only the topmost one reacts.
-  const all = document.querySelectorAll(".overlay");
-  if (all[all.length - 1] !== overlay.value) return;
+// Fallback light-dismiss for Safari / browsers without HTMLDialogElement.prototype.closedBy
+let pressedOutside = false;
 
-  if (e.key === "Escape" && props.closeOnEsc) {
-    e.stopPropagation();
-    e.preventDefault();
-    close();
+function isOutsideDialog(e: PointerEvent, dialog: HTMLDialogElement): boolean {
+  const r = dialog.getBoundingClientRect();
+  return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+}
+
+function onPointerDown(e: PointerEvent) {
+  const el = dialogEl.value;
+  if (!el || closedBySupported || !props.closeOnOverlay || !props.closeOnEsc) {
+    pressedOutside = false;
     return;
   }
-  if (e.key !== "Tab") return;
-  const list = focusables();
-  if (list.length === 0) {
-    e.preventDefault();
-    return;
-  }
-  const first = list[0];
-  const last = list[list.length - 1];
-  const current = document.activeElement;
-  if (e.shiftKey && (current === first || !panel.value?.contains(current))) {
-    e.preventDefault();
-    last.focus();
-  } else if (!e.shiftKey && (current === last || !panel.value?.contains(current))) {
-    e.preventDefault();
-    first.focus();
-  }
+  pressedOutside = isOutsideDialog(e, el);
 }
 
-function onOverlayDown(e: PointerEvent) {
-  if (props.closeOnOverlay && e.target === overlay.value) close();
+function onPointerUp(e: PointerEvent) {
+  const el = dialogEl.value;
+  if (!el || closedBySupported || !props.closeOnOverlay || !props.closeOnEsc) return;
+  if (pressedOutside && isOutsideDialog(e, el)) {
+    pressedOutside = false;
+    void requestClose();
+  } else {
+    pressedOutside = false;
+  }
 }
 
 watch(
   () => props.open,
   async (v) => {
-    document.removeEventListener("keydown", onKeydown, true);
-    if (!v) return;
-    zIndex.value = nextZ();
-    await focusInitial();
-    document.addEventListener("keydown", onKeydown, true);
+    await nextTick();
+    const el = dialogEl.value;
+    if (!el) return;
+    if (v) {
+      el.removeAttribute("data-closing");
+      if (!el.open) {
+        el.showModal();
+        const target = el.querySelector<HTMLElement>("[autofocus]");
+        target?.focus({ preventScroll: true });
+      }
+    } else if (!syncingFromClose && el.open) {
+      await closeDialogWithFallback(el);
+    }
   },
   { immediate: true }
 );
 
-onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown, true));
+onMounted(() => {
+  const el = dialogEl.value;
+  if (props.open && el && !el.open) {
+    el.showModal();
+  }
+});
+
+onBeforeUnmount(() => {
+  const el = dialogEl.value;
+  if (el?.open) el.close();
+});
 </script>
 
 <template>
-  <Teleport to="body">
-    <Transition name="modal">
-      <div
-        v-if="open"
-        ref="overlay"
-        class="overlay"
-        :style="{ zIndex }"
-        @pointerdown="onOverlayDown"
-      >
-        <div
-          ref="panel"
-          class="modal"
-          role="dialog"
-          aria-modal="true"
-          tabindex="-1"
-          :aria-label="title"
-          :style="{ width: `${width}px`, borderRadius: radius }"
-        >
-          <header v-if="title || $slots.header" class="modal__head">
-            <slot name="header">
-              <h2 class="t-title">{{ title }}</h2>
-            </slot>
-          </header>
-          <div class="modal__body">
-            <slot />
-          </div>
-          <footer v-if="$slots.footer" class="modal__foot">
-            <slot name="footer" />
-          </footer>
-        </div>
+  <dialog
+    ref="dialogEl"
+    class="modal"
+    :aria-labelledby="title || $slots.header ? titleId : undefined"
+    :closedby="closedByValue"
+    :style="{ inlineSize: `min(${width}px, calc(100vw - 2rem))` }"
+    @cancel="onCancel"
+    @close="onNativeClose"
+    @pointerdown="onPointerDown"
+    @pointerup="onPointerUp"
+  >
+    <header v-if="title || $slots.header" class="modal__head">
+      <div class="modal__head-main">
+        <slot name="header">
+          <h1 :id="titleId" class="modal__title">{{ title }}</h1>
+        </slot>
+        <p v-if="subtitle" class="modal__subtitle">{{ subtitle }}</p>
       </div>
-    </Transition>
-  </Teleport>
+      <AppIconButton
+        icon="x"
+        label="关闭"
+        size="sm"
+        class="modal__close"
+        :disabled="!closeOnEsc"
+        @click="requestClose"
+      />
+    </header>
+    <div class="modal__body">
+      <slot />
+    </div>
+    <footer v-if="$slots.footer" class="modal__foot">
+      <slot name="footer" />
+    </footer>
+  </dialog>
 </template>
 
 <style>
-.overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: var(--s8);
-  background: var(--bg-overlay);
+dialog.modal {
+  margin: auto;
+  padding: 0;
+  max-width: calc(100vw - 2rem);
+  max-height: calc(100dvh - 2rem);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-xl);
+  background: var(--bg-elevated);
+  color: var(--text);
+  box-shadow: var(--shadow-modal);
+  overflow: hidden;
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: var(--dur-slow);
+  transition-timing-function: var(--ease);
+  transition-behavior: allow-discrete;
 }
 
-.modal {
+@media (prefers-reduced-motion: no-preference) {
+  dialog.modal {
+    transform: translateY(8px) scale(0.98);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.modal {
+    transition-duration: 90ms;
+  }
+}
+
+dialog.modal[open]:not([data-closing]) {
   display: flex;
   flex-direction: column;
-  max-width: 100%;
-  max-height: 100%;
-  background: var(--bg-menu);
-  box-shadow: var(--shadow-modal);
-  outline: none;
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: translateY(0) scale(1);
+
+    @starting-style {
+      transform: translateY(8px) scale(0.98);
+    }
+  }
+}
+
+dialog.modal[open][data-closing] {
+  display: flex;
+  flex-direction: column;
+}
+
+dialog.modal:modal {
+  overscroll-behavior: contain;
+}
+
+dialog.modal::backdrop {
+  background: transparent;
   overflow: hidden;
+  overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: var(--dur);
+  transition-timing-function: var(--ease);
+  transition-behavior: allow-discrete;
+}
+
+dialog.modal[open]:not([data-closing])::backdrop {
+  background: var(--bg-overlay);
+
+  @starting-style {
+    background: transparent;
+  }
 }
 
 .modal__head {
   display: flex;
   align-items: center;
-  gap: var(--s4);
+  gap: var(--s3);
   flex: none;
-  padding: var(--s8) var(--s8) 0;
+  padding: var(--s3) var(--s4);
+  border-block-end: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
+}
+
+.modal__head-main {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  flex: 1;
+  min-width: 0;
+}
+
+.modal__title {
+  font: var(--text-title);
+  color: var(--text);
+  margin: 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-wrap: balance;
+}
+
+.modal__subtitle {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
+}
+
+.modal__close {
+  margin-inline-start: auto;
 }
 
 .modal__body {
   flex: 1;
   min-height: 0;
-  padding: var(--s6) var(--s8);
+  padding: var(--s4) var(--s5);
   overflow-y: auto;
 }
 
@@ -183,31 +280,10 @@ onBeforeUnmount(() => document.removeEventListener("keydown", onKeydown, true));
   display: flex;
   align-items: center;
   justify-content: flex-end;
-  gap: var(--s3);
+  gap: var(--s2);
   flex: none;
-  padding: var(--s2) var(--s8) var(--s8);
-}
-
-.modal-enter-active,
-.modal-leave-active {
-  transition: opacity var(--dur) var(--ease);
-}
-
-.modal-enter-active .modal,
-.modal-leave-active .modal {
-  transition:
-    opacity var(--dur-slow) var(--ease),
-    transform var(--dur-slow) var(--ease);
-}
-
-.modal-enter-from,
-.modal-leave-to {
-  opacity: 0;
-}
-
-.modal-enter-from .modal,
-.modal-leave-to .modal {
-  opacity: 0;
-  transform: translateY(var(--s2)) scale(0.97);
+  padding: var(--s3) var(--s4);
+  border-block-start: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
 }
 </style>

@@ -17,7 +17,6 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
 
 ## 目录
 
-- [界面截图](#界面截图)
 - [功能](#功能)
 - [安装](#安装)
 - [快速上手](#快速上手)
@@ -25,16 +24,7 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
 - [开发](#开发)
 - [发布](#发布)
 - [已知限制](#已知限制)
-- [参与贡献](#参与贡献)
 - [许可证](#许可证)
-
-## 界面截图
-
-| DynamoDB | S3 |
-| --- | --- |
-| ![DynamoDB 条目表格](docs/images/dynamodb.png) | ![S3 存储桶的目录与对象](docs/images/s3.png) |
-| **Redis** | **连接管理** |
-| ![Redis 有序集合编辑器](docs/images/redis.png) | ![新建连接表单](docs/images/connections.png) |
 
 ## 功能
 
@@ -147,7 +137,7 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
   go install github.com/go-task/task/v3/cmd/task@latest
   ```
 
-- macOS：Xcode Command Line Tools。Linux：C 编译器，以及 `libgtk-4-dev` 和 `libwebkitgtk-6.0-dev`。
+- macOS：Xcode Command Line Tools。
 
 ### 运行与构建
 
@@ -196,12 +186,11 @@ internal/s3svc           S3：Bucket、Object、传输进度
 internal/redissvc        Redis：SCAN、各类型编辑、TTL（standalone 与 cluster）
 internal/itemedit        JSON、DynamoDB JSON 与表单属性之间的转换
 internal/httpdev         供浏览器调试的 HTTP transport
-frontend/src             Vue 3 + Naive UI + CodeMirror 6
+frontend/src             Vue 3 + 自建 UI 组件库 + CodeMirror 6
 frontend/bindings        生成的 TypeScript 绑定，不要手改
 build/                   Wails 构建资源与各平台打包配置
-packaging/               npm 与 Homebrew 的打包模板
+packaging/               npm 打包模板
 scripts/release/         构建与发布自动化
-docs/DEVELOPMENT.md      架构与开发约定
 ```
 
 ## 发布
@@ -210,25 +199,17 @@ docs/DEVELOPMENT.md      架构与开发约定
 随后统一组装，发布到 GitHub Releases 和 npm（可信发布，不保存 Token）。手动触发时只构建
 并把分发包作为附件供检查，除非勾选 *Publish*。
 
-一次性配置和完整流程（含排错）见 [docs/RELEASING.md](docs/RELEASING.md)。
-
 ## 已知限制
 
 - 界面只有简体中文。
 - 凭证以明文保存在配置文件里，尚未对接系统凭据存储。
 - 安装包没有 Apple 开发者证书签名或 Windows 代码签名证书，所以首次启动会有系统提示。
-- Linux 需要 GTK 4 与 WebKitGTK 6.0，较旧的发行版没有提供，包名见上面的表格。
 - 没有自动更新，请通过你安装时使用的渠道升级。
-
-## 参与贡献
-
-欢迎提 Bug 和 PR。[CONTRIBUTING.zh-CN.md](CONTRIBUTING.zh-CN.md) 说明了开发环境、项目约定以及合并流程。安全问题请按
-[SECURITY.md](SECURITY.md) 处理，不要公开提 issue。
 
 ## 许可证
 
 [Apache License 2.0](LICENSE)。第三方组件及其许可证见 [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md)。
 
 anyclient 基于 [Wails](https://v3.wails.io)、[Vue 3](https://vuejs.org)、
-[Naive UI](https://www.naiveui.com)、[CodeMirror 6](https://codemirror.net)、
+[CodeMirror 6](https://codemirror.net)、
 [AWS SDK for Go v2](https://github.com/aws/aws-sdk-go-v2) 和 [go-redis](https://github.com/redis/go-redis) 构建。

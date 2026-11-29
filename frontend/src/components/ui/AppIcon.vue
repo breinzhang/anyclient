@@ -1,13 +1,12 @@
 <script setup lang="ts">
 import { Icons, type IconName } from "./icons";
 
-// Icon body is strictly 18px with 1.5px stroke, centred in a 24×24 transparent frame (design spec §3).
-defineProps<{ name: IconName }>();
+withDefaults(defineProps<{ name: IconName; size?: number }>(), { size: 16 });
 </script>
 
 <template>
   <span class="app-icon" aria-hidden="true">
-    <component :is="Icons[name]" :size="18" :stroke-width="1.5" />
+    <component :is="Icons[name]" :size="size" :stroke-width="1.65" />
   </span>
 </template>
 

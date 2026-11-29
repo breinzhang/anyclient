@@ -1,81 +1,179 @@
-/* Shared control surface: inputs, selects and textareas all draw as .field. */
-.field {
-  display: block;
-  width: 100%;
-  height: var(--control-h);
-  padding: 0 var(--control-px);
-  border: 1px solid var(--border);
-  border-radius: var(--r-md);
-  background: var(--bg-field);
-  color: var(--text);
-  font-size: 14px;
-  line-height: 20px;
-  transition:
-    border-color var(--dur-fast) var(--ease),
-    box-shadow var(--dur-fast) var(--ease),
-    background-color var(--dur-fast) var(--ease);
-}
+/* Shared control surfaces: inputs, selects, textareas, and compact badges. */
 
-.field:hover:not(:disabled):not(:focus) {
-  border-color: color-mix(in srgb, var(--text) 36%, transparent);
-}
+@layer controls {
+  .field {
+    display: block;
+    width: 100%;
+    min-block-size: var(--control-h);
+    padding: 0.3125rem var(--control-px);
+    border: 1px solid var(--border-control);
+    border-radius: var(--r-md);
+    background: var(--bg-field);
+    color: var(--text);
+    font-size: var(--fs-sm);
+    line-height: 1.4;
+    transition:
+      border-color var(--dur-fast) var(--ease),
+      box-shadow var(--dur-fast) var(--ease),
+      background-color var(--dur-fast) var(--ease);
+  }
 
-.field:focus,
-.field.is-focused {
-  border-color: var(--accent);
-  box-shadow: 0 0 0 3px var(--accent-soft);
-}
+  .field:hover:not(:disabled):not(:focus) {
+    border-color: color-mix(in oklab, var(--text) 48%, transparent);
+  }
 
-/* The accent border + ring is the focus indicator; skip the generic outline. */
-.field:focus-visible {
-  outline: none;
-}
+  .field:focus,
+  .field.is-focused {
+    border-color: var(--accent);
+    box-shadow: 0 0 0 3px var(--accent-soft);
+  }
 
-.field:disabled {
-  opacity: 0.48;
-}
+  .field:focus-visible {
+    outline: none;
+  }
 
-.field::placeholder {
-  color: var(--text-2);
-}
+  @media (forced-colors: active) {
+    .field:focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+  }
 
-textarea.field {
-  height: auto;
-  min-height: var(--control-h);
-  padding: var(--s3) var(--control-px);
-  line-height: 24px;
-  resize: none;
-}
+  .field:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+  }
 
-.field--sm {
-  height: var(--control-h-sm);
-  padding: 0 var(--control-px-sm);
-  border-radius: var(--r-sm);
-}
+  .field:user-invalid {
+    border-color: var(--danger);
+  }
 
-/* Borderless until hovered or focused — for values edited in place. */
-.field--bare,
-.field--bare:hover:not(:disabled):not(:focus) {
-  border-color: transparent;
-  background: transparent;
-}
+  .field::placeholder {
+    color: var(--text-3);
+  }
 
-.field--bare:hover:not(:disabled):not(:focus) {
-  background: var(--bg-hover);
-}
+  textarea.field {
+    min-block-size: calc(var(--control-h) * 2);
+    padding: var(--s2) var(--control-px);
+    line-height: 1.5;
+    resize: vertical;
+  }
 
-.field--bare:focus {
-  background: var(--bg-field);
-}
+  .field--sm {
+    min-block-size: var(--control-h-sm);
+    padding: 0.25rem var(--control-px-sm);
+    border-radius: var(--r-sm);
+    font-size: var(--fs-sm);
+  }
 
-/* Edge-to-edge editable area (the value pane of the Redis view). */
-.field--area,
-.field--area:hover:not(:disabled):not(:focus) {
-  border-color: transparent;
-  background: transparent;
-  box-shadow: none;
-}
+  /* Subtle editable cell look for inline tables/key-value rows */
+  .field--bare {
+    border-color: var(--border-subtle);
+    background: var(--bg-subtle);
+  }
 
-.field--area:focus {
-  box-shadow: none;
+  .field--bare:hover:not(:disabled):not(:focus) {
+    border-color: var(--border);
+    background: var(--bg-field);
+  }
+
+  .field--bare:focus {
+    border-color: var(--accent);
+    background: var(--bg-field);
+  }
+
+  /* Edge-to-edge editable area */
+  .field--area,
+  .field--area:hover:not(:disabled):not(:focus) {
+    border-color: transparent;
+    background: transparent;
+    box-shadow: none;
+  }
+
+  .field--area:focus {
+    box-shadow: none;
+  }
+
+  /* Compact semantic badges & data-type pills */
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--s1);
+    padding: 1px 6px;
+    border-radius: var(--r-xs);
+    border: 1px solid transparent;
+    font-size: var(--fs-xs);
+    font-weight: 500;
+    line-height: 1.4;
+    white-space: nowrap;
+    background: var(--bg-fill);
+    color: var(--text-2);
+  }
+
+  .badge--mono {
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    letter-spacing: 0.01em;
+  }
+
+  .badge--pk {
+    background: var(--badge-pk-bg);
+    color: var(--badge-pk-fg);
+  }
+
+  .badge--sk {
+    background: var(--badge-sk-bg);
+    color: var(--badge-sk-fg);
+  }
+
+  .badge--warning {
+    background: var(--warning-soft);
+    color: var(--warning);
+  }
+
+  .badge--danger {
+    background: var(--danger-soft);
+    color: var(--danger);
+  }
+
+  .badge--success {
+    background: var(--success-soft);
+    color: var(--success);
+  }
+
+  .badge--str {
+    background: var(--badge-str-bg);
+    color: var(--badge-str-fg);
+  }
+
+  .badge--hash {
+    background: var(--badge-hash-bg);
+    color: var(--badge-hash-fg);
+  }
+
+  .badge--list {
+    background: var(--badge-list-bg);
+    color: var(--badge-list-fg);
+  }
+
+  .badge--set {
+    background: var(--badge-set-bg);
+    color: var(--badge-set-fg);
+  }
+
+  .badge--zset {
+    background: var(--badge-zset-bg);
+    color: var(--badge-zset-fg);
+  }
+
+  .badge--stream {
+    background: var(--badge-stream-bg);
+    color: var(--badge-stream-fg);
+  }
+
+  @media (forced-colors: active) {
+    .badge {
+      border-color: CanvasText;
+    }
+  }
 }

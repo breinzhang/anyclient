@@ -38,7 +38,7 @@ function onSizeChange(v: string) {
 <template>
   <footer class="t-pager">
     <span class="t-pager__summary">
-      {{ rowCount }} 条<template v-if="extraInfo"> · {{ extraInfo }}</template>
+      当前 {{ rowCount }} 条<template v-if="extraInfo"> · {{ extraInfo }}</template>
     </span>
     <div class="t-pager__controls">
       <AppSelect
@@ -62,10 +62,10 @@ function onSizeChange(v: string) {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: var(--s4);
+  gap: var(--s3);
   flex: none;
-  padding-top: var(--s5);
-  font-size: 14px;
+  padding-block-start: var(--s3);
+  font-size: var(--fs-xs);
   color: var(--text-2);
 }
 
@@ -77,18 +77,18 @@ function onSizeChange(v: string) {
 .t-pager__controls {
   display: flex;
   align-items: center;
-  gap: var(--s2);
+  gap: var(--s1);
 }
 
 .t-pager__size {
-  width: 128px;
+  width: 112px;
   flex: none;
 }
 
 .t-pager__page {
-  min-width: 64px;
+  min-width: 56px;
   text-align: center;
   font-variant-numeric: tabular-nums;
-  padding: 0 var(--s2);
+  padding: 0 var(--s1);
 }
 </style>

@@ -5,7 +5,7 @@
 //   node scripts/release/changelog.mjs 0.1.0
 import path from "node:path";
 import { pathToFileURL } from "node:url";
-import { fail, npmScope, PACKAGE_NAME, readText, repository, ROOT } from "./common.mjs";
+import { fail, npmScope, PACKAGE_NAME, readText, ROOT } from "./common.mjs";
 
 // Returns the body of the "## [version]" section, without the heading.
 export function changelogSection(version) {
@@ -21,15 +21,9 @@ export function changelogSection(version) {
 
 export function releaseNotes(version) {
   const scope = npmScope();
-  // Homebrew names a user tap after the repository without its "homebrew-" prefix.
-  const [owner, tap] = (process.env.HOMEBREW_TAP_REPOSITORY || `${repository().split("/")[0]}/homebrew-${PACKAGE_NAME}`)
-    .split("/")
-    .map((part, i) => (i === 1 ? part.replace(/^homebrew-/, "") : part));
   const install = [
     "## Install",
-    "**Homebrew** (macOS)",
-    "```sh\n" + `brew install --cask ${owner}/${tap}/${PACKAGE_NAME}` + "\n```",
-    "**npm** (macOS, Linux, Windows)",
+    "**npm** (macOS Apple Silicon, Windows x64)",
     "```sh\n" + `npm install -g ${scope}/${PACKAGE_NAME}` + "\n```",
     "Or download the installer for your platform from the assets below and check it against `SHA256SUMS.txt`.",
   ].join("\n\n");

@@ -1,134 +1,206 @@
-/* Reset, document defaults and the shared type scale. */
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+/* Reset, document defaults, native UI theming, and shared utilities. */
+
+@layer reset {
+  :where(*, *::before, *::after) {
+    box-sizing: border-box;
+  }
+
+  html,
+  body {
+    margin: 0;
+    height: 100%;
+  }
+
+  button,
+  input,
+  textarea,
+  select {
+    font: inherit;
+    color: inherit;
+    margin: 0;
+  }
+
+  button {
+    cursor: pointer;
+    background: none;
+    border: 0;
+    padding: 0;
+    -webkit-tap-highlight-color: transparent;
+    user-select: none;
+  }
+
+  button:disabled {
+    cursor: default;
+  }
+
+  h1,
+  h2,
+  h3,
+  p,
+  ul,
+  ol {
+    margin: 0;
+    padding: 0;
+  }
+
+  ul,
+  ol {
+    list-style: none;
+  }
+
+  hr {
+    margin: 0;
+    border: 0;
+  }
+
+  a {
+    color: inherit;
+    text-decoration: none;
+  }
 }
 
-html,
-body {
-  margin: 0;
-  height: 100%;
-}
+@layer base {
+  :root {
+    accent-color: var(--accent);
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
 
-body {
-  font: var(--text-body);
-  font-family: var(--font-sans);
-  color: var(--text);
-  background: var(--bg);
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
-  -webkit-text-size-adjust: 100%;
-  overflow: hidden;
-  /* App chrome is not selectable; inputs and data opt back in below. */
-  -webkit-user-select: none;
-  user-select: none;
-  /* The window uses the native title bar, so no drag regions are needed. */
-  --wails-draggable: no-drag;
-}
+  /* Legacy WebKit scrollbar fallback where scrollbar-color is unsupported */
+  @supports not (scrollbar-color: auto) {
+    ::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
 
-#app {
-  height: 100%;
-}
+    ::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
 
-button,
-input,
-textarea {
-  font: inherit;
-  color: inherit;
-  margin: 0;
-}
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+  }
 
-button {
-  cursor: pointer;
-  background: none;
-  border: 0;
-  padding: 0;
-  -webkit-tap-highlight-color: transparent;
-}
+  body {
+    font: var(--text-body);
+    font-family: var(--font-sans);
+    color: var(--text);
+    background: var(--bg);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    -webkit-text-size-adjust: 100%;
+    overflow: hidden;
+    text-align: start;
+    --wails-draggable: no-drag;
+  }
 
-button:disabled {
-  cursor: default;
-}
+  #app {
+    height: 100%;
+  }
 
-h1,
-h2,
-h3,
-p,
-ul,
-ol {
-  margin: 0;
-  padding: 0;
-}
+  ::selection {
+    background: var(--accent-soft);
+    color: var(--text);
+  }
 
-ul,
-ol {
-  list-style: none;
-}
+  ::placeholder {
+    color: var(--text-3);
+    opacity: 1;
+  }
 
-a {
-  color: inherit;
-  text-decoration: none;
-}
+  :focus {
+    outline: none;
+  }
 
-/* Type scale: title 18/600, lead 16/400, body 14/400–500. */
-.t-title {
-  font: var(--text-title);
-  letter-spacing: -0.01em;
-  color: var(--text);
-}
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 
-.t-lead {
-  font: var(--text-lead);
-}
+  @media (forced-colors: active) {
+    :focus-visible {
+      outline: 2px solid Highlight;
+      outline-offset: 2px;
+    }
+  }
 
-.t-medium {
-  font-weight: 500;
-}
+  /* Type helpers */
+  .t-title {
+    font: var(--text-title);
+    letter-spacing: -0.01em;
+    color: var(--text);
+    text-wrap: balance;
+  }
 
-.t-2 {
-  color: var(--text-2);
-}
+  .t-lead {
+    font: var(--text-lead);
+    text-wrap: pretty;
+  }
 
-.mono {
-  font-family: var(--font-mono);
-  font-size: 14px;
-}
+  .t-medium {
+    font-weight: 500;
+  }
 
-/* Editable and copyable text is selectable despite the app-wide lock. */
-input,
-textarea,
-[selectable] {
-  -webkit-user-select: text;
-  user-select: text;
-}
+  .t-2 {
+    color: var(--text-2);
+  }
 
-/* Keyboard focus only — pointer interaction never draws a ring. */
-:focus {
-  outline: none;
-}
+  .t-3 {
+    color: var(--text-3);
+  }
 
-:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
+  .mono {
+    font-family: var(--font-mono);
+    font-size: var(--fs-sm);
+  }
 
-::placeholder {
-  color: var(--text-2);
-  opacity: 1;
-}
+  /* Accessible visually-hidden utility */
+  .visually-hidden:where(:not(:focus-within, :active)) {
+    position: absolute !important;
+    clip-path: inset(50%) !important;
+    overflow: hidden !important;
+    width: 1px !important;
+    height: 1px !important;
+    margin: -1px !important;
+    padding: 0 !important;
+    border: 0 !important;
+    white-space: nowrap !important;
+  }
 
-/* Intent-revealed controls: hidden until the owning row is hovered or focused. */
-.reveal {
-  opacity: 0;
-  pointer-events: none;
-  transition: opacity var(--dur-fast) var(--ease);
-}
+  /* Subtle row action affordance: always discoverable, brighter on hover/focus/active */
+  .row-action {
+    opacity: 0.52;
+    transition: opacity var(--dur-fast) var(--ease);
+  }
 
-.reveal-host:hover .reveal,
-.reveal-host:focus-within .reveal,
-.reveal-host.is-active-region .reveal,
-.reveal.is-visible {
-  opacity: 1;
-  pointer-events: auto;
+  .reveal-host:hover .row-action,
+  .reveal-host:focus-within .row-action,
+  .reveal-host.is-active-region .row-action,
+  .reveal-host.is-menu-open .row-action,
+  .row-action.is-visible {
+    opacity: 1;
+  }
+
+  @media (hover: none) {
+    .row-action {
+      opacity: 1;
+    }
+  }
+
+  /* Compact keyboard shortcut badge */
+  .kbd {
+    display: inline-flex;
+    align-items: center;
+    padding: 1px 5px;
+    border-radius: var(--r-xs);
+    border: 1px solid var(--border-subtle);
+    background: var(--bg-subtle);
+    font-family: var(--font-mono);
+    font-size: 0.6875rem;
+    line-height: 1.3;
+    color: var(--text-2);
+  }
 }

@@ -9,10 +9,6 @@ import { HighlightStyle, syntaxHighlighting } from "@codemirror/language";
 import { tags } from "@lezer/highlight";
 import { dynamoStream } from "../lib/cmDynamo";
 
-// CodeMirror 6 host for the item editor. Highlighting is monochrome — weight
-// and the two text greys carry the structure, and the accent is reserved for
-// DynamoDB type tags (S, N, BOOL …), i.e. the data that decides how a value is
-// stored.
 const props = defineProps<{
   modelValue: string;
   lang: "json" | "dynamo";
@@ -24,35 +20,37 @@ const emit = defineEmits<{ (e: "update:modelValue", v: string): void }>();
 const host = ref<HTMLDivElement | null>(null);
 let view: EditorView | null = null;
 
-// The stream parser labels DynamoDB type tags as "keyword".
-const monoHighlight = HighlightStyle.define([
-  { tag: tags.propertyName, fontWeight: "500", color: "var(--text)" },
-  { tag: tags.string, color: "var(--text)" },
-  { tag: [tags.number, tags.bool, tags.null], color: "var(--text-2)" },
-  { tag: tags.keyword, color: "var(--accent)", fontWeight: "500" },
+// Accessible syntax highlighting for JSON and DynamoDB type tags.
+const semanticHighlight = HighlightStyle.define([
+  { tag: tags.propertyName, fontWeight: "600", color: "var(--text)" },
+  { tag: tags.string, color: "var(--success)" },
+  { tag: tags.number, color: "var(--warning)" },
+  { tag: [tags.bool, tags.null], color: "var(--badge-hash-fg)" },
+  { tag: tags.keyword, color: "var(--accent)", fontWeight: "600" },
   { tag: [tags.punctuation, tags.bracket], color: "var(--text-2)" },
 ]);
 
 const theme = EditorView.theme({
-  "&": { height: "100%", fontSize: "14px", backgroundColor: "transparent" },
-  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "24px", overflow: "auto" },
-  ".cm-content": { padding: "0", caretColor: "var(--text)" },
-  ".cm-line": { padding: "0 var(--s5)" },
+  "&": { height: "100%", fontSize: "var(--fs-sm)", backgroundColor: "transparent" },
+  ".cm-scroller": { fontFamily: "var(--font-mono)", lineHeight: "1.6", overflow: "auto" },
+  ".cm-content": { padding: "var(--s2) 0", caretColor: "var(--accent)" },
+  ".cm-line": { padding: "0 var(--s3)" },
   ".cm-gutters": {
     backgroundColor: "transparent",
-    color: "var(--text-2)",
-    border: "none",
-    paddingLeft: "var(--s3)",
+    color: "var(--text-3)",
+    borderRight: "1px solid var(--border-subtle)",
+    paddingLeft: "var(--s2)",
+    paddingRight: "var(--s2)",
   },
   ".cm-activeLineGutter": { backgroundColor: "transparent", color: "var(--text)" },
   ".cm-activeLine": { backgroundColor: "var(--bg-hover)" },
-  "&.cm-focused .cm-cursor": { borderLeftColor: "var(--text)" },
+  "&.cm-focused .cm-cursor": { borderLeftColor: "var(--accent)" },
   ".cm-selectionBackground, &.cm-focused .cm-selectionBackground, ::selection": {
     backgroundColor: "var(--accent-soft)",
   },
   ".cm-matchingBracket, &.cm-focused .cm-matchingBracket": {
     backgroundColor: "var(--bg-active)",
-    outline: "none",
+    outline: "1px solid var(--border)",
   },
 });
 
@@ -64,7 +62,7 @@ onMounted(() => {
       basicSetup,
       keymap.of([indentWithTab]),
       props.lang === "json" ? json() : dynamoStream,
-      syntaxHighlighting(monoHighlight),
+      syntaxHighlighting(semanticHighlight),
       EditorView.editable.of(!props.readonly),
       EditorState.readOnly.of(!!props.readonly),
       theme,
@@ -75,7 +73,6 @@ onMounted(() => {
   });
 });
 
-// External re-renders (tab switches) replace the document wholesale.
 watch(
   () => props.modelValue,
   (v) => {
@@ -96,5 +93,6 @@ onBeforeUnmount(() => view?.destroy());
 .cm-host {
   height: 100%;
   overflow: hidden;
+  forced-color-adjust: none;
 }
 </style>

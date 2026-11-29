@@ -1,6 +1,6 @@
 <script setup lang="ts">
-// Native checkbox restyled: the input keeps keyboard and screen-reader
-// behaviour, the box is drawn by CSS so it follows the radius scale.
+import { ref, watchEffect } from "vue";
+
 const props = withDefaults(
   defineProps<{
     modelValue: boolean;
@@ -13,35 +13,56 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: "update:modelValue", v: boolean): void }>();
 
+const inputEl = ref<HTMLInputElement | null>(null);
+
+watchEffect(() => {
+  if (inputEl.value) {
+    inputEl.value.indeterminate = !!props.indeterminate;
+  }
+});
+
 function toggle() {
   if (!props.disabled) emit("update:modelValue", !props.modelValue);
 }
 </script>
 
 <template>
-  <input
-    type="checkbox"
-    class="checkbox"
-    :class="{ 'is-indeterminate': indeterminate }"
-    :checked="modelValue"
-    :disabled="disabled"
-    :aria-label="label"
-    @change="toggle"
-  />
+  <span class="checkbox-hit">
+    <input
+      ref="inputEl"
+      type="checkbox"
+      class="checkbox"
+      :checked="modelValue"
+      :disabled="disabled"
+      :aria-label="label"
+      @change="toggle"
+    />
+  </span>
 </template>
 
 <style scoped>
+.checkbox-hit {
+  display: inline-grid;
+  place-items: center;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+
 .checkbox {
-  position: relative;
-  width: var(--s5);
-  height: var(--s5);
-  flex: none;
-  margin: 0;
+  --_icon-check: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'><polyline points='20 6 9 17 4 12'/></svg>");
+  --_icon-dash: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='3.5' stroke-linecap='round'><line x1='5' y1='12' x2='19' y2='12'/></svg>");
+
   appearance: none;
   -webkit-appearance: none;
-  border: 1.5px solid var(--border);
-  border-radius: var(--r-sm);
-  background: transparent;
+  display: inline-grid;
+  place-content: center;
+  inline-size: 1rem;
+  block-size: 1rem;
+  flex: none;
+  margin: 0;
+  border: 1.5px solid var(--border-control);
+  border-radius: var(--r-xs);
+  background: var(--bg-field);
   cursor: pointer;
   transition:
     background-color var(--dur-fast) var(--ease),
@@ -49,54 +70,64 @@ function toggle() {
 }
 
 .checkbox:hover:not(:disabled) {
-  border-color: var(--text-2);
+  border-color: var(--accent);
 }
 
 .checkbox:checked,
-.checkbox.is-indeterminate {
-  background: var(--text);
-  border-color: var(--text);
+.checkbox:indeterminate {
+  background: var(--accent);
+  border-color: var(--accent);
 }
 
 .checkbox:disabled {
-  opacity: 0.4;
-  cursor: default;
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
-/* The tick is a rotated box edge, so it scales crisply at any zoom. */
-.checkbox::after {
+.checkbox::before {
   content: "";
-  position: absolute;
-  left: 6px;
-  top: 2px;
-  width: 5px;
-  height: 11px;
-  border: solid var(--bg);
-  border-width: 0 2px 2px 0;
-  opacity: 0;
-  transform: rotate(45deg) scale(0.6);
-  transition:
-    opacity var(--dur-fast) var(--ease),
-    transform var(--dur-fast) var(--ease);
+  inline-size: 0.75rem;
+  block-size: 0.75rem;
+  background-color: var(--accent-ink);
+  mask: var(--_checkbox-icon, none) no-repeat center / contain;
+  scale: 0;
 }
 
-.checkbox:checked::after {
-  opacity: 1;
-  transform: rotate(45deg) scale(1);
+@media (prefers-reduced-motion: no-preference) {
+  .checkbox::before {
+    transition: scale var(--dur-fast) var(--ease);
+  }
 }
 
-.checkbox.is-indeterminate::after {
-  left: 4px;
-  top: 8px;
-  width: 10px;
-  height: 0;
-  border-width: 0 0 2px 0;
-  opacity: 1;
-  transform: none;
+.checkbox:checked {
+  --_checkbox-icon: var(--_icon-check);
+}
+
+.checkbox:indeterminate {
+  --_checkbox-icon: var(--_icon-dash);
+}
+
+.checkbox:is(:checked, :indeterminate)::before {
+  scale: 1;
 }
 
 .checkbox:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .checkbox {
+    border-color: ButtonBorder;
+    background: Canvas;
+  }
+  .checkbox:checked,
+  .checkbox:indeterminate {
+    background: Highlight;
+    border-color: Highlight;
+  }
+  .checkbox::before {
+    background-color: HighlightText;
+  }
 }
 </style>

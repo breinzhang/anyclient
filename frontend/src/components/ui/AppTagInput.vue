@@ -2,8 +2,6 @@
 import { ref } from "vue";
 import AppIcon from "./AppIcon.vue";
 
-// Tag editor for string lists (DynamoDB sets). Enter or comma commits the
-// draft; Backspace on an empty draft removes the last tag.
 const props = defineProps<{
   modelValue: string[];
   placeholder?: string;
@@ -33,6 +31,7 @@ function removeAt(i: number) {
 
 function onKey(e: KeyboardEvent) {
   if (e.key === "Enter" || e.key === ",") {
+    if (e.isComposing || e.keyCode === 229) return;
     e.preventDefault();
     commit();
   } else if (e.key === "Backspace" && draft.value === "" && props.modelValue.length) {
@@ -44,16 +43,16 @@ function onKey(e: KeyboardEvent) {
 
 <template>
   <div class="tag-input field" :class="{ 'field--bare': bare }" @click="input?.focus()">
-    <span v-for="(t, i) in modelValue" :key="`${t}-${i}`" class="tag reveal-host">
+    <span v-for="(t, i) in modelValue" :key="`${t}-${i}`" class="tag">
       <span class="tag__text mono">{{ t }}</span>
       <button
         v-if="!disabled"
         type="button"
-        class="tag__remove reveal"
+        class="tag__remove"
         :aria-label="`移除 ${t}`"
         @click.stop="removeAt(i)"
       >
-        <AppIcon name="x" />
+        <AppIcon name="x" :size="12" />
       </button>
     </span>
     <input
@@ -65,6 +64,8 @@ function onKey(e: KeyboardEvent) {
       :disabled="disabled"
       :aria-label="label"
       spellcheck="false"
+      autocorrect="off"
+      autocapitalize="none"
       autocomplete="off"
       @keydown="onKey"
       @blur="commit"
@@ -77,57 +78,56 @@ function onKey(e: KeyboardEvent) {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--s1);
-  height: auto;
-  min-height: var(--control-h);
-  padding: var(--s1) var(--s2) var(--s1) var(--s3);
+  gap: 4px;
+  min-block-size: var(--control-h);
+  padding: 3px var(--s2);
   cursor: text;
 }
 
 .tag {
   display: inline-flex;
   align-items: center;
-  gap: var(--s1);
-  height: var(--control-h-sm);
-  padding: 0 var(--s2) 0 var(--s3);
-  border-radius: var(--r-sm);
+  gap: 2px;
+  min-block-size: 1.5rem;
+  padding: 0 4px 0 8px;
+  border-radius: var(--r-xs);
+  border: 1px solid var(--border-subtle);
   background: var(--bg-fill);
   color: var(--text);
-  transition: background-color var(--dur-fast) var(--ease);
-}
-
-.tag:hover {
-  background: var(--bg-active);
 }
 
 .tag__text {
-  max-width: 240px;
+  max-width: 220px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font-size: var(--fs-xs);
 }
 
 .tag__remove {
   display: inline-grid;
   place-items: center;
-  width: var(--icon-frame);
-  height: var(--icon-frame);
-  border-radius: 50%;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--r-xs);
   color: var(--text-2);
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
 .tag__remove:hover {
-  color: var(--text);
-  background: var(--bg-hover);
+  color: var(--danger);
+  background: var(--danger-soft);
 }
 
 .tag-input__entry {
   flex: 1;
-  min-width: 120px;
-  height: 28px;
+  min-width: 96px;
+  min-block-size: 24px;
   border: 0;
   background: transparent;
-  font-size: 14px;
+  font-size: var(--fs-sm);
   outline: none;
 }
 </style>

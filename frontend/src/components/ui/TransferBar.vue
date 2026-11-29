@@ -1,6 +1,4 @@
 <script setup lang="ts">
-// Floating progress pill for transfers and batch writes; only mounted while
-// something is in flight.
 import AppProgress from "./AppProgress.vue";
 
 withDefaults(
@@ -15,33 +13,50 @@ withDefaults(
 
 <template>
   <div class="transfer" role="status">
-    <span class="transfer__label">{{ label }}</span>
-    <AppProgress :value="value" :indeterminate="indeterminate" class="transfer__bar" />
+    <div class="transfer__head">
+      <span class="transfer__label">{{ label }}</span>
+      <span v-if="!indeterminate" class="transfer__pct">{{ Math.round(value) }}%</span>
+    </div>
+    <AppProgress :value="value" :indeterminate="indeterminate" :label="label" />
   </div>
 </template>
 
 <style scoped>
-/* Bottom-left of the content area, clear of both the pager and the toasts. */
 .transfer {
   position: fixed;
-  left: var(--s6);
-  bottom: calc(40px + var(--s4));
-  z-index: 9000;
+  inset-inline-start: var(--s4);
+  inset-block-end: calc(2.25rem + var(--s3));
+  z-index: 8000;
   display: flex;
   flex-direction: column;
-  gap: var(--s3);
-  width: 320px;
-  padding: var(--s4) var(--s5);
+  gap: var(--s2);
+  width: min(320px, calc(100vw - 2rem));
+  padding: var(--s3);
   border-radius: var(--r-lg);
-  background: var(--bg-menu);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-elevated);
   box-shadow: var(--shadow-float);
 }
 
+.transfer__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s2);
+}
+
 .transfer__label {
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.transfer__pct {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  flex: none;
 }
 </style>

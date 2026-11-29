@@ -11,11 +11,9 @@ import AppField from "./ui/AppField.vue";
 import AppMenu from "./ui/AppMenu.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import EmptyState from "./ui/EmptyState.vue";
-import ConnSwitcher from "./ConnSwitcher.vue";
 import HashEditor from "./HashEditor.vue";
 import ZSetEditor from "./ZSetEditor.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
-import { useRegionReveal } from "../lib/useRegionReveal";
 import { useSplitWidth } from "../lib/useSplitWidth";
 import { copyText } from "../lib/clipboard";
 import { toast, confirm, prompt } from "../lib/feedback";
@@ -24,10 +22,33 @@ import { activeRedisConn, errMsg, openConnModal, sidebarOpen } from "../lib/stat
 import * as Redis from "../../bindings/github.com/brein/awstool/internal/redissvc/service";
 import type { KeyInfo, KeyValue, RedisInfo, StreamEntry, ZItem } from "../../bindings/github.com/brein/awstool/internal/redissvc/models";
 
-const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("redis", 304);
-const listReveal = useRegionReveal();
-const detailReveal = useRegionReveal();
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("redis", 284);
+const {
+  width: streamIdWidth,
+  dragging: resizingStreamCol,
+  onResizeStart: onStreamColStart,
+  resetWidth: resetStreamColWidth,
+} = useSplitWidth("colw.redis.stream", 168, 120, 480);
 const connName = computed(() => activeRedisConn.value?.name ?? "");
+
+function typeBadgeClass(type: string): string {
+  switch (type.toLowerCase()) {
+    case "string":
+      return "badge--str";
+    case "hash":
+      return "badge--hash";
+    case "list":
+      return "badge--list";
+    case "set":
+      return "badge--set";
+    case "zset":
+      return "badge--zset";
+    case "stream":
+      return "badge--stream";
+    default:
+      return "";
+  }
+}
 
 // ------------------------------------------------------------- overview
 const info = ref<RedisInfo | null>(null);
@@ -114,24 +135,21 @@ const kv = ref<KeyValue | null>(null);
 const loadingKv = ref(false);
 const savingValue = ref(false);
 
-// Edit buffers, one per value type.
 const strEdit = ref("");
 const hashRows = ref<{ field: string; value: string }[]>([]);
 const hashOriginal = ref<Map<string, string>>(new Map());
-const linesEdit = ref(""); // list and set share the one-per-line format
+const linesEdit = ref("");
 const zsetRows = ref<{ member: string; score: number }[]>([]);
 const ttlInput = ref<number | null>(null);
 const ttlEditing = ref(false);
 const ttlUserChanged = ref(false);
 
-// Value box sizing (string / list / set)
 const valBoxRef = ref<HTMLElement | null>(null);
 const valTextareaRef = ref<HTMLTextAreaElement | null>(null);
 const valBoxHeight = ref<number | null>(null);
 const valBoxWidth = ref<number | null>(null);
 const resizingVal = ref(false);
 
-// What the buffers looked like straight after loading; anything else is a user edit.
 const snapshot = ref("");
 
 const EDITABLE = ["string", "hash", "list", "set", "zset"];
@@ -225,8 +243,8 @@ async function fitValBoxHeight(resetWidth = false) {
   const natural = ta.scrollHeight + 8;
   ta.style.height = prev;
   const top = box.getBoundingClientRect().top;
-  const maxH = Math.max(180, window.innerHeight - top - 64);
-  valBoxHeight.value = Math.max(120, Math.min(natural, maxH));
+  const maxH = Math.max(180, window.innerHeight - top - 56);
+  valBoxHeight.value = Math.max(160, Math.min(natural, maxH));
 }
 
 let valDragStartX = 0;
@@ -238,7 +256,7 @@ let valHandleEl: HTMLElement | null = null;
 
 function onValResizeMove(e: PointerEvent) {
   if (!resizingVal.value) return;
-  valBoxHeight.value = Math.round(Math.max(120, Math.min(2400, valDragStartH + (e.clientY - valDragStartY))));
+  valBoxHeight.value = Math.round(Math.max(140, Math.min(2400, valDragStartH + (e.clientY - valDragStartY))));
   const dx = e.clientX - valDragStartX;
   if (Math.abs(dx) > 4 && valDragParentW > 0) {
     const nextW = Math.round(Math.max(320, Math.min(valDragParentW, valDragStartW + dx)));
@@ -286,6 +304,10 @@ function fillBuffers(v: KeyValue) {
   snapshot.value = JSON.stringify({ s: strEdit.value, h: hashRows.value, l: linesEdit.value, z: zsetRows.value });
 }
 
+function revertChanges() {
+  if (kv.value) fillBuffers(kv.value);
+}
+
 async function openKey(name: string) {
   if (name === selectedKey.value) return;
   selectedKey.value = name;
@@ -315,7 +337,6 @@ async function loadKv() {
   }
 }
 
-/** Keep the list's TTL in step with what was just written for the selected key. */
 function syncListTTL() {
   const it = keys.value.find((k) => k.name === selectedKey.value);
   if (it && kv.value) it.ttl = kv.value.ttl;
@@ -404,7 +425,6 @@ function onTtlBlur() {
   }
 }
 
-/** TTL is edited in place: commit only when the user actually changed it. */
 async function commitTtl() {
   const v = kv.value;
   if (!v || !selectedKey.value) return;
@@ -454,7 +474,7 @@ async function renameKey(name: string) {
 async function deleteKeys(names: string[]) {
   if (names.length === 0) return;
   const title = names.length === 1 ? `删除 ${names[0]}？` : `删除选中的 ${names.length} 个 Key？`;
-  const ok = await confirm({ title, confirmText: "删除" });
+  const ok = await confirm({ title, confirmText: "删除", destructive: true });
   if (!ok) return;
   try {
     const n = await Redis.DeleteKeys(connName.value, names);
@@ -472,6 +492,7 @@ async function deleteKeys(names: string[]) {
 
 // ------------------------------------------------------------- new key
 const newOpen = ref(false);
+const newError = ref("");
 const newKey = ref("");
 const newType = ref("string");
 const newTTL = ref<number | null>(null);
@@ -479,7 +500,6 @@ const newStr = ref("");
 const newHash = ref<{ field: string; value: string }[]>([]);
 const newLines = ref("");
 const newZset = ref<{ member: string; score: number }[]>([]);
-// Stream drafts keep their raw "a=1 b=2" text so typing is not re-parsed mid-way.
 const newStream = ref<{ id: string; text: string }[]>([]);
 const newSaving = ref(false);
 
@@ -489,6 +509,7 @@ const KEY_TYPES: SelectOption[] = ["string", "hash", "list", "set", "zset", "str
 }));
 
 function openNewKey() {
+  newError.value = "";
   newKey.value = "";
   newType.value = "string";
   newTTL.value = null;
@@ -510,9 +531,10 @@ function parseFields(text: string): Record<string, string> {
 }
 
 async function createKey() {
+  newError.value = "";
   const key = newKey.value.trim();
   if (!key) {
-    toast("Key 名称必填", "error");
+    newError.value = "请填写 Key 名称";
     return;
   }
   const ttl = newTTL.value ?? 0;
@@ -526,7 +548,7 @@ async function createKey() {
         const fields: Record<string, string> = {};
         for (const row of newHash.value) {
           if (!row.field) {
-            toast("存在未填写的字段名", "error");
+            newError.value = "存在未填写的字段名";
             return;
           }
           fields[row.field] = row.value;
@@ -544,7 +566,7 @@ async function createKey() {
         const items: ZItem[] = [];
         for (const row of newZset.value) {
           if (!row.member) {
-            toast("存在未填写的成员", "error");
+            newError.value = "存在未填写的成员";
             return;
           }
           items.push({ member: row.member, score: Number(row.score) });
@@ -557,7 +579,7 @@ async function createKey() {
           .map((e) => ({ id: e.id.trim() || "*", fields: parseFields(e.text) }))
           .filter((e) => Object.keys(e.fields).length > 0);
         if (entries.length === 0) {
-          toast("至少填写一条记录的字段", "error");
+          newError.value = "至少填写一条记录的字段 (field=value)";
           return;
         }
         await Redis.SetStream(connName.value, key, entries, ttl, true);
@@ -569,7 +591,7 @@ async function createKey() {
     await rescan();
     await openKey(key);
   } catch (e) {
-    toast(errMsg(e), "error");
+    newError.value = errMsg(e);
   } finally {
     newSaving.value = false;
   }
@@ -600,53 +622,59 @@ function tickTtlCountdown() {
   }
 }
 
+function onShortcutSave(e: KeyboardEvent) {
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && dirty.value && !savingValue.value && !newOpen.value) {
+    e.preventDefault();
+    void saveValue();
+  }
+}
+
 onMounted(() => {
   scanKeys(true);
   loadInfo();
   ttlTimer = window.setInterval(tickTtlCountdown, 1000);
+  window.addEventListener("keydown", onShortcutSave);
 });
 
 // ------------------------------------------------------------- menus
-const { open: detailMenuOpen, anchor: detailMenuAnchor, toggle: toggleDetailMenu } = useAnchoredMenu();
 const { open: keyMenuOpen, anchor: keyMenuAnchor, toggle: toggleKeyMenu } = useAnchoredMenu();
 const menuKeyName = ref("");
-
-const detailMenuItems = computed<MenuItem[]>(() => [
-  { label: "刷新", icon: "refresh", onSelect: () => void loadKv() },
-  { label: "复制 Key", icon: "copy", onSelect: () => void copyText(selectedKey.value, "Key") },
-  { label: "重命名…", icon: "pen", onSelect: () => void renameKey(selectedKey.value) },
-  { label: "删除…", icon: "trash", separator: true, onSelect: () => void deleteKeys([selectedKey.value]) },
-]);
 
 const keyMenuItems = computed<MenuItem[]>(() => [
   { label: "复制 Key", icon: "copy", onSelect: () => void copyText(menuKeyName.value, "Key") },
   { label: "重命名…", icon: "pen", onSelect: () => void renameKey(menuKeyName.value) },
-  { label: "删除…", icon: "trash", onSelect: () => void deleteKeys([menuKeyName.value]) },
+  { label: "删除…", icon: "trash", danger: true, separator: true, onSelect: () => void deleteKeys([menuKeyName.value]) },
 ]);
 
 onUnmounted(() => {
-  // A scan still in flight must not write into a view that is gone.
   scanSeq++;
   if (ttlTimer !== null) {
     clearInterval(ttlTimer);
     ttlTimer = null;
   }
+  window.removeEventListener("keydown", onShortcutSave);
   stopValResize();
 });
 </script>
 
 <template>
-  <div v-if="!connName" class="view--empty">
-    <EmptyState icon="link" title="未配置连接">
+  <main v-if="!connName" class="view--empty">
+    <EmptyState
+      icon="link"
+      title="尚未配置 Redis 连接"
+      description="添加一个本地或远程 Redis 实例连接以浏览和编辑键值"
+    >
       <AppButton variant="primary" icon="plus" @click="openConnModal('redis')">新建连接</AppButton>
     </EmptyState>
-  </div>
+  </main>
 
   <div v-else class="view" :class="{ 'is-list-collapsed': !sidebarOpen.redis }" :style="{ '--list-w': `${listWidth}px` }">
-    <aside v-show="sidebarOpen.redis" class="view__list" :class="{ 'is-active-region': listReveal.active.value }">
-      <header class="list-head">
+    <aside v-show="sidebarOpen.redis" class="view__list" aria-label="Key 列表">
+      <div v-if="summary" class="redis-summary mono" :title="summary">{{ summary }}</div>
+
+      <div class="list-section">
         <template v-if="checked.length > 0">
-          <span class="list-row__check">
+          <div class="redis-batch-bar">
             <AppCheckbox
               :model-value="allKeysChecked"
               :indeterminate="someKeysChecked"
@@ -654,59 +682,74 @@ onUnmounted(() => {
               label="全选"
               @update:model-value="toggleAllKeys"
             />
-          </span>
-          <span class="list-head__count t-2">已选 {{ checked.length }}</span>
-          <AppIconButton icon="trash" label="删除选中" size="sm" @click="deleteKeys([...checked])" />
+            <span class="list-head__count">已选 {{ checked.length }}</span>
+            <AppButton variant="ghost" size="sm" @click="checked = []">取消</AppButton>
+            <AppButton variant="danger-solid" size="sm" icon="trash" @click="deleteKeys([...checked])">删除</AppButton>
+          </div>
         </template>
         <template v-else>
-          <ConnSwitcher service="redis" :summary="summary" />
-          <AppIconButton icon="refresh" label="刷新" size="sm" class="reveal" :loading="loadingKeys" @click="rescan" />
-          <AppIconButton icon="plus" label="新建 Key" size="sm" @click="openNewKey" />
+          <span class="list-section__title">Keys ({{ keys.length }}{{ cursor ? "+" : "" }})</span>
+          <span class="list-section__actions">
+            <AppIconButton icon="refresh" label="刷新 Keys" size="sm" :loading="loadingKeys" @click="rescan" />
+            <AppIconButton icon="plus" label="新建 Key" size="sm" @click="openNewKey" />
+          </span>
         </template>
-      </header>
-      <div class="list-search">
-        <AppInput v-model="pattern" placeholder="pattern" aria-label="匹配 pattern" clearable @enter="scanKeys(true)">
-          <template #prefix><AppIcon name="search" /></template>
-        </AppInput>
       </div>
-      <div class="list-body" @scroll.passive="listReveal.onScroll">
-        <EmptyState v-if="keys.length === 0 && !loadingKeys" icon="bolt" :title="pattern ? '没有匹配的 Key' : '没有 Key'" compact />
-        <div
-          v-for="k in keys"
-          :key="k.name"
-          class="list-row reveal-host"
-          :class="{ 'is-active': k.name === selectedKey, 'is-menu-open': keyMenuOpen && menuKeyName === k.name }"
-          @click="openKey(k.name)"
-        >
-          <span
-            class="list-row__check reveal"
-            :class="{ 'is-visible': isChecked(k.name) || checked.length > 0 }"
-            @click.stop
+
+      <search class="list-search">
+        <AppInput v-model="pattern" type="search" size="sm" placeholder="匹配 pattern，如 user:*" aria-label="匹配 pattern" clearable @enter="scanKeys(true)">
+          <template #prefix><AppIcon name="search" :size="14" /></template>
+        </AppInput>
+      </search>
+
+      <div class="list-body">
+        <EmptyState v-if="keys.length === 0 && !loadingKeys" icon="bolt" :title="pattern ? '没有匹配的 Key' : '暂无 Key'" compact />
+        <ul v-else role="list">
+          <li
+            v-for="k in keys"
+            :key="k.name"
+            class="list-row redis-key-row reveal-host"
+            :class="{ 'is-active': k.name === selectedKey, 'is-menu-open': keyMenuOpen && menuKeyName === k.name }"
           >
-            <AppCheckbox
-              :model-value="isChecked(k.name)"
-              :label="`选择 ${k.name}`"
-              @update:model-value="(v: boolean) => toggleChecked(k.name, v)"
-            />
-          </span>
-          <span class="list-row__label mono" :title="k.name">{{ k.name }}</span>
-          <span class="row-tail" @click.stop>
-            <span class="row-tail__meta">
-              <span>{{ k.type }}</span>
-              <span class="ttl-tag" :class="{ 'is-expired': k.ttl === 0 }">{{ fmtTTL(k.ttl) }}</span>
+            <span
+              class="list-row__check row-action"
+              :class="{ 'is-visible': isChecked(k.name) || checked.length > 0 }"
+            >
+              <AppCheckbox
+                :model-value="isChecked(k.name)"
+                :label="`选择 ${k.name}`"
+                @update:model-value="(v: boolean) => toggleChecked(k.name, v)"
+              />
             </span>
-            <AppIconButton
-              icon="more"
-              label="Key 操作"
-              size="sm"
-              class="reveal"
-              @click="menuKeyName = k.name; toggleKeyMenu($event)"
-            />
-          </span>
-        </div>
-        <button v-if="cursor" type="button" class="load-more" :disabled="loadingKeys" @click="loadMore">加载更多</button>
+            <button type="button" class="redis-key-btn" @click="openKey(k.name)">
+              <span class="redis-key-btn__name mono" :title="k.name">{{ k.name }}</span>
+              <span class="redis-key-btn__meta">
+                <span class="badge badge--mono" :class="typeBadgeClass(k.type)">{{ k.type }}</span>
+                <span
+                  class="ttl-tag"
+                  :class="{ 'is-expired': k.ttl === 0, 'is-soon': k.ttl > 0 && k.ttl < 60 }"
+                >
+                  {{ fmtTTL(k.ttl) }}
+                </span>
+              </span>
+            </button>
+            <span class="row-tail">
+              <AppIconButton
+                icon="more"
+                :label="`${k.name} Key 操作`"
+                size="sm"
+                class="row-action"
+                @click="menuKeyName = k.name; toggleKeyMenu($event)"
+              />
+            </span>
+          </li>
+        </ul>
+        <button v-if="cursor" type="button" class="load-more" :disabled="loadingKeys" @click="loadMore">
+          {{ loadingKeys ? "加载中…" : "加载更多 Key" }}
+        </button>
       </div>
     </aside>
+
     <div
       v-show="sidebarOpen.redis"
       class="view__resizer"
@@ -719,44 +762,55 @@ onUnmounted(() => {
     <main class="view__detail">
       <template v-if="kv">
         <header class="detail-head">
-          <div class="detail-head__key reveal-host">
+          <div class="detail-head__title-wrap">
+            <span class="badge badge--mono" :class="typeBadgeClass(kv.type)">{{ kv.type }}</span>
             <h1 class="detail-head__title t-title redis-key" :title="kv.key">{{ kv.key }}</h1>
-            <AppIconButton icon="copy" label="复制 Key" size="sm" class="reveal" @click="copyText(kv.key, 'Key')" />
+            <AppIconButton icon="copy" label="复制 Key" size="sm" @click="copyText(kv.key, 'Key')" />
+            <span v-if="dirty" class="badge badge--warning">未保存</span>
           </div>
-          <div class="ttl-wrap">
-            <span class="ttl-wrap__label t-2">TTL</span>
-            <AppNumberInput
-              :model-value="ttlInput"
-              class="ttl"
-              bare
-              :min="0"
-              placeholder="∞"
-              label="TTL 秒"
-              mono
-              @update:model-value="onTtlInput"
-              @focus="onTtlFocus"
-              @blur="onTtlBlur"
-              @enter="commitTtl"
-            />
+
+          <div class="detail-head__actions">
+            <div class="ttl-wrap">
+              <label for="redis-ttl-input" class="ttl-wrap__label">TTL</label>
+              <AppNumberInput
+                id="redis-ttl-input"
+                :model-value="ttlInput"
+                class="ttl"
+                size="sm"
+                :min="0"
+                placeholder="∞"
+                label="TTL 秒 (回车生效)"
+                mono
+                @update:model-value="onTtlInput"
+                @focus="onTtlFocus"
+                @blur="onTtlBlur"
+                @enter="commitTtl"
+              />
+              <span class="ttl-wrap__unit">s</span>
+            </div>
+            <AppIconButton icon="refresh" label="刷新键值" size="sm" :loading="loadingKv" @click="loadKv" />
+            <AppIconButton icon="pen" label="重命名 Key" size="sm" @click="renameKey(selectedKey)" />
+            <AppIconButton icon="trash" variant="danger" label="删除 Key" size="sm" @click="deleteKeys([selectedKey])" />
+            <template v-if="dirty">
+              <AppButton variant="ghost" size="sm" :disabled="savingValue" @click="revertChanges">还原</AppButton>
+              <AppButton variant="primary" size="sm" :loading="savingValue" @click="saveValue">保存</AppButton>
+            </template>
           </div>
-          <AppIconButton icon="more" label="更多" @click="toggleDetailMenu($event)" />
-          <!-- Saving only matters once something changed. -->
-          <AppButton v-if="dirty" variant="primary" :loading="savingValue" @click="saveValue">保存</AppButton>
         </header>
 
-        <section class="redis-detail-region reveal-host" :class="{ 'is-active-region': detailReveal.active.value }">
-          <div class="redis-meta">
-            <span class="redis-meta__info t-2">{{ kv.type }} · {{ valueMeta }}</span>
-            <div class="redis-meta__actions reveal">
+        <section class="redis-detail-region">
+          <div class="redis-toolbar" role="toolbar" aria-label="值操作">
+            <span class="redis-toolbar__info t-2 mono">{{ valueMeta }}</span>
+            <div class="redis-toolbar__actions">
               <template v-if="kv.type === 'string' && parsedJson !== null">
-                <AppIconButton icon="code" label="格式化 JSON" size="sm" @click="formatJson" />
-                <AppIconButton icon="minimize" label="压缩 JSON" size="sm" @click="minifyJson" />
+                <AppButton variant="ghost" size="sm" icon="code" @click="formatJson">格式化 JSON</AppButton>
+                <AppButton variant="ghost" size="sm" icon="minimize" @click="minifyJson">压缩 JSON</AppButton>
               </template>
-              <AppIconButton icon="copy" label="复制" size="sm" @click="copyValue" />
+              <AppButton variant="secondary" size="sm" icon="copy" @click="copyValue">复制值</AppButton>
             </div>
           </div>
 
-          <div class="redis-editor" @scroll.passive="detailReveal.onScroll">
+          <div class="redis-editor">
             <div
               v-if="kv.type === 'string' || kv.type === 'list' || kv.type === 'set'"
               ref="valBoxRef"
@@ -779,64 +833,81 @@ onUnmounted(() => {
                 ref="valTextareaRef"
                 v-model="linesEdit"
                 class="redis-val-textarea mono"
-                aria-label="元素"
+                aria-label="元素列表 (每行一项)"
                 spellcheck="false"
               />
               <div
-                class="redis-val-box__handle reveal"
+                class="redis-val-box__handle"
                 :class="{ 'is-visible': resizingVal }"
-                title="拖拽调整高度与宽度，双击自适应高度"
+                title="拖拽调整尺寸，双击自适应"
                 @pointerdown="onValResizeStart"
                 @dblclick="fitValBoxHeight(true)"
               >
-                <AppIcon name="resizeHandle" />
+                <AppIcon name="resizeHandle" :size="14" />
               </div>
             </div>
             <HashEditor v-else-if="kv.type === 'hash'" v-model="hashRows" class="redis-editor__rows" />
             <ZSetEditor v-else-if="kv.type === 'zset'" v-model="zsetRows" class="redis-editor__rows" />
-            <div v-else-if="kv.type === 'stream'" class="stream selectable">
+            <div v-else-if="kv.type === 'stream'" class="stream">
+              <div v-if="(kv.stream ?? []).length > 0" class="stream__head">
+                <span class="stream__id mono" :style="{ width: `${streamIdWidth}px` }">Entry ID</span>
+                <span
+                  class="stream__col-resizer"
+                  :class="{ 'is-dragging': resizingStreamCol }"
+                  role="separator"
+                  aria-orientation="vertical"
+                  aria-label="调整 ID 列宽"
+                  title="拖拽调整列宽，双击重置"
+                  @pointerdown="onStreamColStart"
+                  @dblclick="resetStreamColWidth"
+                />
+                <span class="stream__fields-head">Fields</span>
+              </div>
               <div v-for="e in kv.stream ?? []" :key="e.id" class="stream__row">
-                <span class="stream__id mono t-2">{{ e.id }}</span>
+                <span class="stream__id mono t-2" :style="{ width: `${streamIdWidth}px` }">{{ e.id }}</span>
                 <span class="stream__fields mono">{{ JSON.stringify(e.fields) }}</span>
               </div>
-              <p v-if="(kv.stream ?? []).length === 0" class="t-2">没有记录</p>
+              <EmptyState v-if="(kv.stream ?? []).length === 0" icon="bolt" title="暂无 Stream 记录" compact />
             </div>
-            <EmptyState v-else icon="bolt" title="该类型不支持编辑" />
+            <EmptyState v-else icon="bolt" title="该类型暂不支持在线编辑" />
           </div>
         </section>
       </template>
 
       <div v-else class="detail-empty">
-        <EmptyState icon="bolt" title="未选择 Key" />
+        <EmptyState icon="bolt" title="未选择 Key" description="从左侧列表选择一个 Redis Key 以查看或编辑其内容" />
       </div>
     </main>
   </div>
 
   <!-- menus -->
-  <AppMenu v-model:open="detailMenuOpen" :anchor="detailMenuAnchor" :items="detailMenuItems" />
   <AppMenu v-model:open="keyMenuOpen" :anchor="keyMenuAnchor" :items="keyMenuItems" />
 
   <!-- new key -->
-  <AppModal v-model:open="newOpen" title="新建 Key" :width="720" :close-on-overlay="!newSaving" :close-on-esc="!newSaving">
-    <div class="nk">
-      <AppField label="Key">
-        <AppInput v-model="newKey" placeholder="user:1" mono :disabled="newSaving" autofocus />
+  <AppModal v-model:open="newOpen" title="新建 Redis Key" :width="680" :close-on-overlay="!newSaving" :close-on-esc="!newSaving">
+    <form id="redis-new-key-form" class="nk" @submit.prevent="createKey">
+      <div v-if="newError" class="error-banner" role="alert">
+        <AppIcon name="alert" :size="15" />
+        <span>{{ newError }}</span>
+      </div>
+      <AppField label="Key" required>
+        <AppInput v-model="newKey" placeholder="user:1" mono :disabled="newSaving" required autofocus />
       </AppField>
       <div class="nk__pair">
         <AppField label="类型">
           <AppSelect v-model="newType" :options="KEY_TYPES" label="类型" :disabled="newSaving" />
         </AppField>
         <AppField label="TTL 秒">
-          <AppNumberInput v-model="newTTL" :min="0" placeholder="可选" label="TTL 秒" :disabled="newSaving" />
+          <AppNumberInput v-model="newTTL" :min="0" placeholder="可选 (留空永不过期)" label="TTL 秒" :disabled="newSaving" />
         </AppField>
       </div>
       <AppInput
         v-if="newType === 'string'"
         v-model="newStr"
         type="textarea"
-        :rows="8"
+        :rows="7"
         mono
-        placeholder="值"
+        placeholder="输入字符串或 JSON 值"
         aria-label="值"
         :disabled="newSaving"
       />
@@ -844,7 +915,7 @@ onUnmounted(() => {
         v-else-if="newType === 'list' || newType === 'set'"
         v-model="newLines"
         type="textarea"
-        :rows="8"
+        :rows="7"
         mono
         placeholder="每行一个元素"
         aria-label="元素"
@@ -855,35 +926,59 @@ onUnmounted(() => {
         <ZSetEditor v-else-if="newType === 'zset'" v-model="newZset" :disabled="newSaving" />
         <div v-else-if="newType === 'stream'" class="kv-rows">
           <div v-for="(e, i) in newStream" :key="i" class="kv-row reveal-host">
-            <AppInput v-model="e.id" bare mono class="nk__stream-id" placeholder="ID" aria-label="记录 ID" :disabled="newSaving" />
-            <AppInput v-model="e.text" bare mono class="grow" placeholder="field=value field2=value2" aria-label="字段" :disabled="newSaving" />
-            <AppIconButton icon="x" label="删除记录" size="sm" class="reveal" :disabled="newSaving" @click="newStream.splice(i, 1)" />
+            <AppInput v-model="e.id" bare mono size="sm" class="nk__stream-id" placeholder="ID (默认 *)" aria-label="记录 ID" :disabled="newSaving" />
+            <AppInput v-model="e.text" bare mono size="sm" class="grow" placeholder="field=value field2=value2" aria-label="字段" :disabled="newSaving" />
+            <AppIconButton icon="x" variant="danger" label="删除记录" size="sm" class="row-action" :disabled="newSaving" @click="newStream.splice(i, 1)" />
           </div>
-          <AppButton variant="ghost" size="sm" icon="plus" class="nk__add" :disabled="newSaving" @click="newStream.push({ id: '*', text: '' })">
-            记录
+          <AppButton variant="secondary" size="sm" icon="plus" class="nk__add" :disabled="newSaving" @click="newStream.push({ id: '*', text: '' })">
+            添加记录
           </AppButton>
         </div>
       </div>
-    </div>
+    </form>
     <template #footer>
       <AppButton :disabled="newSaving" @click="newOpen = false">取消</AppButton>
-      <AppButton variant="primary" :loading="newSaving" @click="createKey">创建</AppButton>
+      <AppButton type="submit" form="redis-new-key-form" variant="primary" :loading="newSaving">创建</AppButton>
     </template>
   </AppModal>
 </template>
 
 <style scoped>
+.redis-summary {
+  padding: 2px var(--s1);
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redis-batch-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s2);
+  width: 100%;
+  padding: 2px var(--s2);
+  border-radius: var(--r-sm);
+  background: var(--accent-soft);
+}
+
 .list-head__count {
   flex: 1;
   min-width: 0;
-  font-size: 14px;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--accent);
   font-variant-numeric: tabular-nums;
 }
 
 .list-search {
   flex: none;
-  padding: 0 var(--s3);
-  margin-bottom: var(--s4);
+}
+
+.redis-key-row {
+  align-items: flex-start;
+  padding-block: 6px;
 }
 
 .list-row__check {
@@ -891,20 +986,52 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   flex: none;
-  line-height: 0;
+  margin-top: 2px;
 }
 
-.list-row__label.mono {
-  font-size: 14px;
+.redis-key-btn {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+}
+
+.redis-key-btn__name {
+  font-size: var(--fs-sm);
+  line-height: 1.3;
+  color: var(--text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.list-row.is-active .redis-key-btn__name {
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.redis-key-btn__meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
 }
 
 .ttl-tag {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
   font-variant-numeric: tabular-nums;
 }
 
+.ttl-tag.is-soon {
+  color: var(--warning);
+  font-weight: 500;
+}
+
 .ttl-tag.is-expired {
-  color: var(--text-2);
-  opacity: 0.7;
+  color: var(--danger);
+  font-weight: 500;
 }
 
 .load-more {
@@ -912,10 +1039,12 @@ onUnmounted(() => {
   align-items: center;
   justify-content: center;
   width: 100%;
-  height: var(--row-h);
-  margin-top: var(--s2);
-  border-radius: var(--r-md);
-  font-size: 14px;
+  min-block-size: var(--control-h);
+  margin-top: var(--s1);
+  border-radius: var(--r-sm);
+  border: 1px dashed var(--border-subtle);
+  font-size: var(--fs-xs);
+  font-weight: 500;
   color: var(--text-2);
   transition:
     background-color var(--dur-fast) var(--ease),
@@ -927,37 +1056,31 @@ onUnmounted(() => {
   color: var(--text);
 }
 
-.detail-head__key {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
-  flex: 1;
-  min-width: 0;
-}
-
-.detail-head__key .detail-head__title {
-  flex: 0 1 auto;
-}
-
 .redis-key {
   font-family: var(--font-mono);
 }
 
 .ttl-wrap {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: var(--s2);
+  gap: 6px;
   flex: none;
 }
 
 .ttl-wrap__label {
-  font-size: 14px;
-  font-weight: 500;
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
 }
 
 .ttl {
-  width: 128px;
+  width: 84px;
   flex: none;
+}
+
+.ttl-wrap__unit {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
 }
 
 .redis-detail-region {
@@ -967,59 +1090,64 @@ onUnmounted(() => {
   min-height: 0;
 }
 
-.redis-meta {
+.redis-toolbar {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   flex: none;
-  min-height: var(--control-h-sm);
-  margin-bottom: var(--s4);
+  min-block-size: var(--control-h-sm);
+  padding: var(--s1) var(--s2);
+  margin-block-end: var(--s2);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-md);
+  background: var(--bg-subtle);
 }
 
-.redis-meta__info {
-  font-size: 14px;
+.redis-toolbar__info {
+  font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
 }
 
-.redis-meta__actions {
+.redis-toolbar__actions {
   display: flex;
   align-items: center;
   gap: var(--s1);
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
 .redis-editor {
   flex: 1;
   min-height: 0;
   overflow: auto;
-  padding: var(--s1) 0 var(--s4);
 }
 
 .redis-val-box {
   position: relative;
-  min-height: 120px;
+  min-height: 140px;
   min-width: 320px;
   max-width: 100%;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--r-lg);
-  background: var(--bg-canvas);
+  background: var(--bg-subtle);
   overflow: hidden;
-  transition: box-shadow var(--dur-fast) var(--ease);
+  transition: border-color var(--dur-fast) var(--ease), box-shadow var(--dur-fast) var(--ease);
 }
 
 .redis-val-box:focus-within {
-  box-shadow: inset 0 0 0 1.5px var(--accent);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
 }
 
 .redis-val-textarea {
   display: block;
   width: 100%;
   height: 100%;
-  padding: var(--s5) var(--s6) var(--s6);
+  padding: var(--s3) var(--s4) var(--s5);
   border: 0;
   background: transparent;
   color: var(--text);
-  font-size: 14px;
-  line-height: 24px;
+  font-size: var(--fs-sm);
+  line-height: 1.6;
   resize: none;
   overflow: auto;
 }
@@ -1030,51 +1158,114 @@ onUnmounted(() => {
 
 .redis-val-box__handle {
   position: absolute;
-  right: var(--s2);
-  bottom: var(--s2);
-  width: var(--icon-frame);
-  height: var(--icon-frame);
+  right: 4px;
+  bottom: 4px;
+  width: 20px;
+  height: 20px;
   display: grid;
   place-items: center;
-  color: var(--text-2);
+  color: var(--text-3);
   cursor: nwse-resize;
   touch-action: none;
   user-select: none;
-  border-radius: var(--r-sm);
+  border-radius: var(--r-xs);
+  opacity: 0.65;
   transition:
     opacity var(--dur-fast) var(--ease),
     color var(--dur-fast) var(--ease),
     background-color var(--dur-fast) var(--ease);
 }
 
-.redis-val-box__handle:hover {
+.redis-val-box__handle:hover,
+.redis-val-box__handle.is-visible {
+  opacity: 1;
   color: var(--text);
   background: var(--bg-hover);
 }
 
 .redis-editor__rows {
-  padding-top: var(--s2);
+  padding-top: var(--s1);
 }
 
 .stream {
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
-  padding: var(--s2) 0;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--r-lg);
+  overflow: hidden;
+}
+
+.stream__head {
+  display: flex;
+  align-items: center;
+  padding: var(--s2) var(--s3);
+  background: var(--bg-subtle);
+  border-block-end: 1px solid var(--border-subtle);
+  font-size: var(--fs-xs);
+  font-weight: 600;
+  color: var(--text-2);
+}
+
+.stream__col-resizer {
+  position: relative;
+  width: var(--s3);
+  height: 18px;
+  flex: none;
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+}
+
+.stream__col-resizer::after {
+  content: "";
+  position: absolute;
+  inset-block: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 1px;
+  background: var(--border);
+  transition: background-color var(--dur-fast) var(--ease), width var(--dur-fast) var(--ease);
+}
+
+.stream__col-resizer:hover::after,
+.stream__col-resizer.is-dragging::after {
+  width: 2px;
+  background: var(--accent);
+}
+
+.stream__fields-head {
+  flex: 1;
+  min-width: 0;
 }
 
 .stream__row {
   display: flex;
-  gap: var(--s6);
-  line-height: 24px;
+  gap: var(--s3);
+  padding: var(--s2) var(--s3);
+  border-block-end: 1px solid var(--border-subtle);
+  line-height: 1.5;
+}
+
+.stream__row:last-child {
+  border-block-end: 0;
+}
+
+.stream__row:hover {
+  background: var(--row-hover);
 }
 
 .stream__id {
   flex: none;
-  width: 176px;
+  font-size: var(--fs-xs);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .stream__fields {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--fs-xs);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
 }
@@ -1082,25 +1273,26 @@ onUnmounted(() => {
 .nk {
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
+  gap: var(--s3);
 }
 
 .nk__pair {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  column-gap: var(--s6);
+  column-gap: var(--s4);
 }
 
 .nk__value {
-  padding: var(--s3) var(--s3) var(--s3) var(--s5);
-  background: var(--bg-canvas);
+  padding: var(--s3);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--r-lg);
-  min-height: 272px;
+  min-height: 220px;
 }
 
 .nk__stream-id {
   flex: none;
-  width: 176px;
+  width: 148px;
 }
 
 .grow {

@@ -13,9 +13,7 @@ import AppIcon from "./ui/AppIcon.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import TransferBar from "./ui/TransferBar.vue";
 import TablePagination from "./ui/TablePagination.vue";
-import ConnSwitcher from "./ConnSwitcher.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
-import { useRegionReveal } from "../lib/useRegionReveal";
 import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { humanSize, humanTime } from "../lib/format";
@@ -28,9 +26,7 @@ import type {
   ProgressEvent,
 } from "../../bindings/github.com/brein/awstool/internal/s3svc/models";
 
-const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("s3", 304);
-const listReveal = useRegionReveal();
-
+const { width: listWidth, dragging: resizingList, onResizeStart, resetWidth } = useSplitWidth("s3", 268);
 const connName = computed(() => activeS3Conn.value?.name ?? "");
 
 // ------------------------------------------------------------- buckets
@@ -62,7 +58,6 @@ function selectBucket(name: string) {
   currentBucket.value = name;
   prefixParts.value = [];
   filter.value = "";
-  filterOpen.value = false;
   rows.value = [];
   nextToken.value = "";
   tokenStack.value = [];
@@ -78,23 +73,26 @@ onMounted(loadBuckets);
 // ------------------------------------------------------------- create / delete bucket
 const createOpen = ref(false);
 const creating = ref(false);
+const createError = ref("");
 const cbForm = reactive({ name: "", versioning: false });
 const BUCKET_NAME_RE = /^[a-z0-9][a-z0-9.-]{1,61}[a-z0-9]$/;
 
 function openCreateBucket() {
+  createError.value = "";
   cbForm.name = "";
   cbForm.versioning = false;
   createOpen.value = true;
 }
 
 async function submitCreateBucket() {
+  createError.value = "";
   const name = cbForm.name.trim();
   if (!name) {
-    toast("Bucket 名称必填", "error");
+    createError.value = "请填写 Bucket 名称";
     return;
   }
   if (!BUCKET_NAME_RE.test(name)) {
-    toast("名称需为 3–63 位小写字母、数字、点或连字符，且以字母或数字开头和结尾", "error");
+    createError.value = "名称需为 3–63 位小写字母、数字、点或连字符，且以字母或数字开头和结尾";
     return;
   }
   creating.value = true;
@@ -105,14 +103,19 @@ async function submitCreateBucket() {
     await loadBuckets();
     selectBucket(name);
   } catch (e) {
-    toast(errMsg(e), "error");
+    createError.value = errMsg(e);
   } finally {
     creating.value = false;
   }
 }
 
 async function deleteBucket(name: string) {
-  const ok = await confirm({ title: `删除 Bucket ${name}？`, message: "只有空 Bucket 才能删除。", confirmText: "删除" });
+  const ok = await confirm({
+    title: `删除 Bucket ${name}？`,
+    message: "只有空 Bucket 才能删除。",
+    confirmText: "删除",
+    destructive: true,
+  });
   if (!ok) return;
   try {
     await S3.DeleteBucket(connName.value, name);
@@ -125,8 +128,6 @@ async function deleteBucket(name: string) {
 }
 
 // ------------------------------------------------------------- objects
-// Folders (common prefixes) and objects share one list so they read as a
-// single directory listing.
 type ObjectRow = ObjectInfo & { prefix?: boolean };
 
 const S3_PAGE_KEY = "anyclient.s3.pageSize";
@@ -144,10 +145,7 @@ let loadSeq = 0;
 
 const selected = ref<string[]>([]);
 const currentRowKey = ref<string | null>(null);
-
 const filter = ref("");
-const filterOpen = ref(false);
-const filterEl = ref<InstanceType<typeof AppInput> | null>(null);
 
 const prefix = computed(() => prefixParts.value.join(""));
 
@@ -167,7 +165,6 @@ async function loadObjects(token = "", resetStack = true) {
       prefix: true,
     }));
     const objects: ObjectRow[] = res.objects ?? [];
-    // Folders first, then objects, each group alphabetical — as in a file browser.
     rows.value = [...folders, ...objects].sort(
       (a, b) => Number(!!b.prefix) - Number(!!a.prefix) || displayName(a).localeCompare(displayName(b))
     );
@@ -182,7 +179,6 @@ async function loadObjects(token = "", resetStack = true) {
   }
 }
 
-/** What the row shows: the part of the key below the current folder. */
 function displayName(row: ObjectRow): string {
   return row.key.slice(prefix.value.length);
 }
@@ -219,7 +215,6 @@ function enterPrefix(p: string) {
 }
 
 function gotoLevel(i: number) {
-  // level 0 = bucket root; each part is one level deeper
   prefixParts.value = prefixParts.value.slice(0, i);
   filter.value = "";
   void loadObjects();
@@ -230,39 +225,15 @@ const pathSegments = computed(() => [
   ...prefixParts.value.map((p, i) => ({ name: p.replace(/\/$/, ""), level: i + 1 })),
 ]);
 
-async function toggleFilter() {
-  filterOpen.value = !filterOpen.value;
-  if (filterOpen.value) {
-    // The input mounts with the flag; focus it on the next tick.
-    await Promise.resolve();
-    filterEl.value?.focus();
-  } else if (filter.value) {
-    filter.value = "";
-    refresh();
-  }
-}
-
-/** Clearing the box (its ✕) also drops the filter and folds the box away. */
 function onFilterInput(v: string) {
   filter.value = v;
-  if (v === "" && filterOpen.value) {
-    filterOpen.value = false;
-    void loadObjects();
-  }
-}
-
-function onFilterEnter() {
-  if (filter.value || prefix.value) void loadObjects();
-}
-
-function onFilterEsc() {
-  if (filterOpen.value) void toggleFilter();
+  if (v === "") void loadObjects();
 }
 
 const columns = computed<TableColumn<ObjectRow>[]>(() => [
-  { key: "key", title: "Key", mono: true, sortable: true, sticky: true, primary: true, minWidth: "280px", sortValue: displayName },
-  { key: "size", title: "大小", align: "right", sortable: true, width: "120px" },
-  { key: "lastModified", title: "修改时间", align: "right", sortable: true, width: "176px" },
+  { key: "key", title: "名称 / Key", mono: true, sortable: true, sticky: true, primary: true, minWidth: "260px", sortValue: displayName },
+  { key: "size", title: "大小", align: "right", sortable: true, width: "110px" },
+  { key: "lastModified", title: "修改时间", align: "right", sortable: true, width: "168px" },
 ]);
 
 const rowKey = (row: ObjectRow) => row.key;
@@ -340,7 +311,7 @@ async function downloadOne(row: ObjectRow) {
 
 // ------------------------------------------------------------- delete
 async function deleteOne(row: ObjectRow) {
-  const ok = await confirm({ title: `删除 ${displayName(row)}？`, confirmText: "删除" });
+  const ok = await confirm({ title: `删除 ${displayName(row)}？`, confirmText: "删除", destructive: true });
   if (!ok) return;
   try {
     await S3.DeleteObject(connName.value, currentBucket.value, row.key);
@@ -354,7 +325,7 @@ async function deleteOne(row: ObjectRow) {
 async function deleteSelected() {
   const keys = [...selected.value];
   if (keys.length === 0) return;
-  const ok = await confirm({ title: `删除选中的 ${keys.length} 个对象？`, confirmText: "删除" });
+  const ok = await confirm({ title: `删除选中的 ${keys.length} 个对象？`, confirmText: "删除", destructive: true });
   if (!ok) return;
   try {
     const res = await S3.DeleteObjects(connName.value, currentBucket.value, keys);
@@ -373,8 +344,10 @@ async function deleteSelected() {
 const copyOpen = ref(false);
 const copyForm = reactive({ srcKey: "", dstBucket: "", dstKey: "" });
 const copying = ref(false);
+const copyError = ref("");
 
 function openCopy(row: ObjectRow) {
+  copyError.value = "";
   copyForm.srcKey = row.key;
   copyForm.dstBucket = currentBucket.value;
   copyForm.dstKey = `${row.key}.copy`;
@@ -382,20 +355,24 @@ function openCopy(row: ObjectRow) {
 }
 
 async function runCopy() {
+  copyError.value = "";
+  if (!copyForm.dstKey.trim()) {
+    copyError.value = "请填写目标 Key";
+    return;
+  }
   copying.value = true;
   try {
-    await S3.CopyObject(connName.value, currentBucket.value, copyForm.srcKey, copyForm.dstBucket, copyForm.dstKey);
+    await S3.CopyObject(connName.value, currentBucket.value, copyForm.srcKey, copyForm.dstBucket, copyForm.dstKey.trim());
     toast("已复制");
     copyOpen.value = false;
     if (copyForm.dstBucket === currentBucket.value) refresh();
   } catch (e) {
-    toast(errMsg(e), "error");
+    copyError.value = errMsg(e);
   } finally {
     copying.value = false;
   }
 }
 
-/** Quick path from the row menu: same key, another bucket. */
 async function copyTo(bucket: string, key: string) {
   try {
     await S3.CopyObject(connName.value, currentBucket.value, key, bucket, key);
@@ -415,28 +392,27 @@ const menuRow = ref<ObjectRow | null>(null);
 const otherBuckets = computed(() => buckets.value.filter((b) => b.name !== currentBucket.value).map((b) => b.name));
 
 const bucketMenuItems = computed<MenuItem[]>(() => [
-  { label: "刷新", icon: "refresh", onSelect: refresh },
-  { label: "前缀过滤", icon: "search", onSelect: () => void toggleFilter() },
-  { label: "删除 Bucket…", icon: "trash", separator: true, onSelect: () => void deleteBucket(currentBucket.value) },
+  { label: "刷新列表", icon: "refresh", onSelect: refresh },
+  { label: "删除 Bucket…", icon: "trash", danger: true, separator: true, onSelect: () => void deleteBucket(currentBucket.value) },
 ]);
 
 const listMenuItems = computed<MenuItem[]>(() => [
-  { label: "删除 Bucket…", icon: "trash", onSelect: () => void deleteBucket(listMenuBucket.value) },
+  { label: "删除 Bucket…", icon: "trash", danger: true, onSelect: () => void deleteBucket(listMenuBucket.value) },
 ]);
 
 const rowMenuItems = computed<MenuItem[]>(() => {
   const row = menuRow.value;
   if (!row) return [];
-  const items: MenuItem[] = [{ label: "下载", icon: "download", onSelect: () => void downloadOne(row) }];
+  const items: MenuItem[] = [];
   if (otherBuckets.value.length) {
     items.push({
-      label: "复制到",
+      label: "快速复制到",
       checked: false,
       children: otherBuckets.value.map((b) => ({ label: b, onSelect: () => void copyTo(b, row.key) })),
     });
   }
   items.push({ label: "复制到…", icon: "copy", onSelect: () => openCopy(row) });
-  items.push({ label: "删除…", icon: "trash", separator: true, onSelect: () => void deleteOne(row) });
+  items.push({ label: "删除…", icon: "trash", danger: true, separator: true, onSelect: () => void deleteOne(row) });
   return items;
 });
 
@@ -444,43 +420,55 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
 </script>
 
 <template>
-  <div v-if="!connName" class="view--empty">
-    <EmptyState icon="link" title="未配置连接">
+  <main v-if="!connName" class="view--empty">
+    <EmptyState
+      icon="link"
+      title="尚未配置 S3 连接"
+      description="添加一个 MinIO / LocalStack 或 AWS S3 连接以管理存储桶和对象"
+    >
       <AppButton variant="primary" icon="plus" @click="openConnModal('s3')">新建连接</AppButton>
     </EmptyState>
-  </div>
+  </main>
 
   <div v-else class="view" :class="{ 'is-list-collapsed': !sidebarOpen.s3 }" :style="{ '--list-w': `${listWidth}px` }">
-    <aside v-show="sidebarOpen.s3" class="view__list" :class="{ 'is-active-region': listReveal.active.value }">
-      <header class="list-head">
-        <ConnSwitcher service="s3" />
-        <AppIconButton icon="refresh" label="刷新" size="sm" class="reveal" :loading="loadingBuckets" @click="loadBuckets" />
-        <AppIconButton icon="plus" label="创建 Bucket" size="sm" @click="openCreateBucket" />
-      </header>
-      <div class="list-body" @scroll.passive="listReveal.onScroll">
-        <EmptyState v-if="buckets.length === 0 && !loadingBuckets" icon="cloud" title="没有 Bucket" compact>
-          <AppButton size="sm" @click="openCreateBucket">创建 Bucket</AppButton>
+    <aside v-show="sidebarOpen.s3" class="view__list" aria-label="Bucket 列表">
+      <div class="list-section">
+        <span class="list-section__title">Buckets ({{ buckets.length }})</span>
+        <span class="list-section__actions">
+          <AppIconButton icon="refresh" label="刷新 Bucket 列表" size="sm" :loading="loadingBuckets" @click="loadBuckets" />
+          <AppIconButton icon="plus" label="创建 Bucket" size="sm" @click="openCreateBucket" />
+        </span>
+      </div>
+
+      <div class="list-body">
+        <EmptyState v-if="buckets.length === 0 && !loadingBuckets" icon="cloud" title="暂无 Bucket" compact>
+          <AppButton size="sm" variant="primary" icon="plus" @click="openCreateBucket">创建 Bucket</AppButton>
         </EmptyState>
-        <div
-          v-for="b in buckets"
-          :key="b.name"
-          class="list-row reveal-host"
-          :class="{ 'is-active': b.name === currentBucket, 'is-menu-open': listMenuOpen && listMenuBucket === b.name }"
-          @click="selectBucket(b.name)"
-        >
-          <span class="list-row__label" :title="b.name">{{ b.name }}</span>
-          <span class="row-tail" @click.stop>
-            <AppIconButton
-              icon="more"
-              label="Bucket 操作"
-              size="sm"
-              class="reveal"
-              @click="listMenuBucket = b.name; toggleListMenu($event)"
-            />
-          </span>
-        </div>
+        <ul v-else role="list">
+          <li
+            v-for="b in buckets"
+            :key="b.name"
+            class="list-row reveal-host"
+            :class="{ 'is-active': b.name === currentBucket, 'is-menu-open': listMenuOpen && listMenuBucket === b.name }"
+          >
+            <button type="button" class="list-row__btn" @click="selectBucket(b.name)">
+              <AppIcon name="cloud" :size="14" class="t-3" />
+              <span class="list-row__label mono" :title="b.name">{{ b.name }}</span>
+            </button>
+            <span class="row-tail">
+              <AppIconButton
+                icon="more"
+                :label="`${b.name} Bucket 操作`"
+                size="sm"
+                class="row-action"
+                @click="listMenuBucket = b.name; toggleListMenu($event)"
+              />
+            </span>
+          </li>
+        </ul>
       </div>
     </aside>
+
     <div
       v-show="sidebarOpen.s3"
       class="view__resizer"
@@ -493,44 +481,47 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
     <main class="view__detail">
       <template v-if="currentBucket">
         <header class="detail-head">
-          <!-- The path is the title: bucket first, then one segment per folder. -->
-          <nav class="path detail-head__title" aria-label="路径">
-            <template v-for="(seg, i) in pathSegments" :key="seg.level">
-              <AppIcon v-if="i > 0" name="chevronRight" class="path__sep" />
-              <button
-                type="button"
-                class="path__seg"
-                :class="{ 'is-current': i === pathSegments.length - 1 }"
-                @click="gotoLevel(seg.level)"
-              >
-                {{ seg.name }}
-              </button>
-            </template>
+          <nav class="breadcrumb detail-head__title-wrap" aria-label="路径">
+            <ol class="breadcrumb__list">
+              <li v-for="(seg, i) in pathSegments" :key="seg.level" class="breadcrumb__item">
+                <button
+                  type="button"
+                  class="breadcrumb__seg"
+                  :aria-current="i === pathSegments.length - 1 ? 'page' : undefined"
+                  @click="gotoLevel(seg.level)"
+                >
+                  <AppIcon v-if="i === 0" name="cloud" :size="14" />
+                  <span>{{ seg.name }}</span>
+                </button>
+              </li>
+            </ol>
           </nav>
 
-          <template v-if="selectedCount > 0">
-            <span class="sel-count">已选 {{ selectedCount }} 个</span>
+          <div v-if="selectedCount > 0" class="selection-bar">
+            <span class="selection-bar__count">已选 {{ selectedCount }} 个</span>
             <AppButton variant="ghost" size="sm" @click="selected = []">取消</AppButton>
-            <AppButton size="sm" icon="trash" @click="deleteSelected">删除</AppButton>
-          </template>
-          <template v-else>
-            <AppInput
-              v-if="filterOpen"
-              ref="filterEl"
-              v-model="filter"
-              class="s3-filter"
-              placeholder="前缀"
-              aria-label="前缀过滤"
-              clearable
-              @update:model-value="onFilterInput"
-              @enter="onFilterEnter"
-              @esc="onFilterEsc"
-            >
-              <template #prefix><AppIcon name="search" /></template>
-            </AppInput>
-            <AppIconButton icon="more" label="更多" @click="toggleBucketMenu($event)" />
-            <AppButton variant="primary" icon="upload" @click="uploadFiles">上传文件</AppButton>
-          </template>
+            <AppButton variant="danger-solid" size="sm" icon="trash" @click="deleteSelected">批量删除</AppButton>
+          </div>
+          <div v-else class="detail-head__actions">
+            <search class="s3-search">
+              <AppInput
+                :model-value="filter"
+                type="search"
+                size="sm"
+                class="s3-filter"
+                placeholder="前缀过滤 (回车搜索)…"
+                aria-label="前缀过滤"
+                clearable
+                @update:model-value="onFilterInput"
+                @enter="loadObjects()"
+              >
+                <template #prefix><AppIcon name="search" :size="14" /></template>
+              </AppInput>
+            </search>
+            <AppIconButton icon="refresh" label="刷新目录" size="sm" :loading="loading" @click="refresh" />
+            <AppIconButton icon="more" label="Bucket 更多操作" size="sm" @click="toggleBucketMenu($event)" />
+            <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
+          </div>
         </header>
 
         <AppTable
@@ -544,11 +535,12 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
           selectable
           :selectable-row="(row: ObjectRow) => !row.prefix"
           :label="currentBucket"
+          resize-key="s3"
           @row-click="onRowClick"
         >
           <template #cell-key="{ row }">
             <span class="obj" :class="{ 'is-folder': row.prefix }">
-              <AppIcon v-if="row.prefix" name="folder" class="obj__icon" />
+              <AppIcon :name="row.prefix ? 'folder' : 'file'" :size="15" class="obj__icon" />
               <span class="obj__name" :title="row.key">{{ displayName(row) }}</span>
             </span>
           </template>
@@ -559,12 +551,19 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
             <span v-if="!row.prefix" class="t-2">{{ humanTime(row.lastModified) }}</span>
           </template>
           <template #empty>
-            <EmptyState icon="cloud" :title="filter ? '没有匹配的对象' : '空目录'">
+            <EmptyState
+              icon="cloud"
+              :title="filter ? '没有匹配的对象' : '当前目录为空'"
+              :description="filter ? '尝试清空前缀过滤词或切换目录' : '上传文件到此路径'"
+            >
               <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
             </EmptyState>
           </template>
           <template #actions="{ row }">
-            <AppIconButton v-if="!row.prefix" icon="more" label="对象操作" size="sm" @click="menuRow = row; toggleRowMenu($event)" />
+            <template v-if="!row.prefix">
+              <AppIconButton icon="download" label="下载对象" size="sm" @click="downloadOne(row)" />
+              <AppIconButton icon="more" label="更多对象操作" size="sm" @click="menuRow = row; toggleRowMenu($event)" />
+            </template>
           </template>
         </AppTable>
 
@@ -583,48 +582,56 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
       </template>
 
       <div v-else class="detail-empty">
-        <EmptyState icon="cloud" title="未选择 Bucket" />
+        <EmptyState icon="cloud" title="未选择 Bucket" description="从左侧列表选择一个存储桶以浏览和管理文件" />
       </div>
     </main>
   </div>
 
   <!-- menus -->
-  <AppMenu v-model:open="bucketMenuOpen" :anchor="bucketMenuAnchor" :items="bucketMenuItems" />
+  <AppMenu v-model:open="bucketMenuOpen" :anchor="bucketMenuAnchor" :items="bucketMenuItems" placement="bottom-end" />
   <AppMenu v-model:open="listMenuOpen" :anchor="listMenuAnchor" :items="listMenuItems" />
-  <AppMenu v-model:open="rowMenuOpen" :anchor="rowMenuAnchor" :items="rowMenuItems" />
+  <AppMenu v-model:open="rowMenuOpen" :anchor="rowMenuAnchor" :items="rowMenuItems" placement="bottom-end" />
 
   <!-- create bucket -->
   <AppModal v-model:open="createOpen" title="创建 Bucket" :width="480" :close-on-overlay="!creating" :close-on-esc="!creating">
-    <div class="cb">
-      <AppField label="名称">
-        <AppInput v-model="cbForm.name" placeholder="my-bucket" :disabled="creating" autofocus @enter="submitCreateBucket" />
+    <form id="s3-create-bucket-form" class="cb" @submit.prevent="submitCreateBucket">
+      <div v-if="createError" class="error-banner" role="alert">
+        <AppIcon name="alert" :size="15" />
+        <span>{{ createError }}</span>
+      </div>
+      <AppField label="名称" required hint="3–63 位小写字母、数字、点或连字符">
+        <AppInput v-model="cbForm.name" placeholder="my-bucket" mono :disabled="creating" required autofocus />
       </AppField>
       <AppField label="版本控制">
         <AppSwitch v-model="cbForm.versioning" label="版本控制" :disabled="creating" />
       </AppField>
-    </div>
+    </form>
     <template #footer>
       <AppButton :disabled="creating" @click="createOpen = false">取消</AppButton>
-      <AppButton variant="primary" :loading="creating" @click="submitCreateBucket">创建</AppButton>
+      <AppButton type="submit" form="s3-create-bucket-form" variant="primary" :loading="creating">创建</AppButton>
     </template>
   </AppModal>
 
   <!-- copy object -->
-  <AppModal v-model:open="copyOpen" title="复制对象" :width="560" :close-on-overlay="!copying" :close-on-esc="!copying">
-    <div class="copy">
-      <AppField label="源">
-        <span class="copy__src mono selectable">{{ currentBucket }}/{{ copyForm.srcKey }}</span>
+  <AppModal v-model:open="copyOpen" title="复制对象" :width="540" :close-on-overlay="!copying" :close-on-esc="!copying">
+    <form id="s3-copy-form" class="copy" @submit.prevent="runCopy">
+      <div v-if="copyError" class="error-banner" role="alert">
+        <AppIcon name="alert" :size="15" />
+        <span>{{ copyError }}</span>
+      </div>
+      <AppField label="源对象">
+        <span class="copy__src mono">{{ currentBucket }}/{{ copyForm.srcKey }}</span>
       </AppField>
       <AppField label="目标 Bucket">
         <AppSelect v-model="copyForm.dstBucket" :options="bucketOptions" searchable label="目标 Bucket" />
       </AppField>
-      <AppField label="目标 Key">
-        <AppInput v-model="copyForm.dstKey" mono label="目标 Key" autofocus :disabled="copying" @enter="runCopy" />
+      <AppField label="目标 Key" required>
+        <AppInput v-model="copyForm.dstKey" mono label="目标 Key" required autofocus :disabled="copying" />
       </AppField>
-    </div>
+    </form>
     <template #footer>
       <AppButton :disabled="copying" @click="copyOpen = false">取消</AppButton>
-      <AppButton variant="primary" :loading="copying" @click="runCopy">复制</AppButton>
+      <AppButton type="submit" form="s3-copy-form" variant="primary" :loading="copying">复制</AppButton>
     </template>
   </AppModal>
 
@@ -636,44 +643,69 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
 </template>
 
 <style scoped>
-.sel-count {
-  font-size: 14px;
-  color: var(--text-2);
-  margin-right: var(--s2);
+.grow {
+  flex: 1;
+  min-height: 0;
 }
 
-.path {
-  display: flex;
-  align-items: center;
-  gap: var(--s2);
+.breadcrumb {
+  min-width: 0;
   overflow: hidden;
 }
 
-.path__sep {
-  color: var(--text-2);
+.breadcrumb__list {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
 }
 
-.path__seg {
-  font: var(--text-title);
-  font-weight: 400;
+.breadcrumb__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.breadcrumb__item + .breadcrumb__item::before {
+  content: "›" / "";
+  color: var(--text-3);
+  font-size: var(--fs-md);
+  line-height: 1;
+}
+
+.breadcrumb__seg {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--r-xs);
+  font-size: var(--fs-md);
+  font-weight: 500;
   color: var(--text-2);
-  padding: var(--s1) 0;
-  border-radius: var(--r-sm);
   white-space: nowrap;
-  transition: color var(--dur-fast) var(--ease);
+  transition:
+    color var(--dur-fast) var(--ease),
+    background-color var(--dur-fast) var(--ease);
 }
 
-.path__seg:hover {
+.breadcrumb__seg:hover {
   color: var(--text);
+  background: var(--bg-hover);
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 
-.path__seg.is-current {
+.breadcrumb__seg[aria-current="page"] {
   font-weight: 600;
   color: var(--text);
 }
 
+.s3-search {
+  display: flex;
+}
+
 .s3-filter {
-  width: 240px;
+  width: 210px;
   flex: none;
 }
 
@@ -685,7 +717,11 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
 }
 
 .obj__icon {
-  color: var(--text-2);
+  color: var(--text-3);
+}
+
+.obj.is-folder .obj__icon {
+  color: var(--warning);
 }
 
 .obj__name {
@@ -694,17 +730,20 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
 }
 
 .obj.is-folder .obj__name {
-  color: var(--text-2);
+  font-weight: 500;
+  color: var(--text);
 }
 
 .cb,
 .copy {
   display: flex;
   flex-direction: column;
-  gap: var(--s5);
+  gap: var(--s3);
 }
 
 .copy__src {
+  font-size: var(--fs-xs);
+  color: var(--text-2);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;

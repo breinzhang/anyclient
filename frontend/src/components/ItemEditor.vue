@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, nextTick, onBeforeUnmount, ref, watch } from "vue";
 import AppModal from "./ui/AppModal.vue";
 import AppButton from "./ui/AppButton.vue";
 import AppSegmented from "./ui/AppSegmented.vue";
@@ -17,10 +17,6 @@ import type { TableInfo } from "../../bindings/github.com/brein/awstool/internal
 
 export type DynamoItem = Record<string, any>;
 
-// Item editor dialog. One canonical DynamoDB-JSON item sits behind three
-// views of it (form, plain JSON, DynamoDB JSON); a view is re-rendered from
-// the canonical item only when the user actually changed it, so switching
-// views never round-trips untouched data through the lossy plain-JSON form.
 const props = withDefaults(
   defineProps<{
     open: boolean;
@@ -58,8 +54,6 @@ const busy = ref(false);
 const lastError = ref("");
 const originalKey = ref<DynamoItem>({});
 
-// dirty tracks whether the CURRENT view was edited since it was rendered.
-// hasChanges tracks whether any edit occurred since the modal opened.
 const dirty = ref(false);
 const hasChanges = ref(false);
 const rendering = ref(false);
@@ -115,8 +109,6 @@ function attrTypeDefault(keyName: string): string {
 
 function renderTab(tab: EditorTab): void {
   rendering.value = true;
-  // The editors emit during the watcher flush, so the guard only clears on
-  // the next tick.
   const done = () => {
     void nextTick(() => {
       rendering.value = false;
@@ -179,7 +171,6 @@ function switchTab(tab: EditorTab) {
   busy.value = true;
   canonicalizeCurrent()
     .then((ok) => {
-      // On a parse error the user stays on the view that needs fixing.
       if (!ok) return;
       activeTab.value = tab;
       renderTab(tab);
@@ -207,9 +198,10 @@ async function save(): Promise<void> {
         title: "主键已修改",
         message: `原条目（${Object.entries(originalKey.value)
           .map(([k, v]) => `${k} = ${attrDisplay(v, 40)}`)
-          .join(" · ")}）仍然保留。删除它？`,
+          .join(" · ")}）仍然保留。是否删除原条目？`,
         confirmText: "删除原条目",
         cancelText: "保留",
+        destructive: true,
       });
       if (drop) {
         try {
@@ -228,11 +220,20 @@ async function save(): Promise<void> {
   }
 }
 
-// Every open starts from the item as it is on the server.
+function onKeydown(e: KeyboardEvent) {
+  if (!props.open || busy.value) return;
+  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s") {
+    e.preventDefault();
+    void save();
+  }
+}
+
 watch(
   () => props.open,
   (v) => {
+    window.removeEventListener("keydown", onKeydown);
     if (!v) return;
+    window.addEventListener("keydown", onKeydown);
     canonical.value = props.item ? (JSON.parse(JSON.stringify(props.item)) as DynamoItem) : {};
     originalKey.value = {};
     for (const k of [hashKey.value, rangeKey.value]) {
@@ -250,7 +251,8 @@ watch(
   }
 );
 
-// Form rows are mutated in place by FormAttrRow; a deep watch marks dirty.
+onBeforeUnmount(() => window.removeEventListener("keydown", onKeydown));
+
 watch(formAttrs, () => markDirty(), { deep: true });
 </script>
 
@@ -258,17 +260,17 @@ watch(formAttrs, () => markDirty(), { deep: true });
   <AppModal
     :open="open"
     :title="title"
-    :width="960"
+    :width="920"
     :close-on-overlay="!busy"
     :close-on-esc="!busy"
     @update:open="emit('update:open', $event)"
   >
     <template #header>
-      <h2 class="t-title editor__title">{{ title }}</h2>
-      <span v-if="mode === 'edit' && hasChanges" class="editor__dirty-dot" title="已修改" />
+      <h1 class="modal__title editor__title">{{ title }}</h1>
+      <span v-if="mode === 'edit' && hasChanges" class="badge badge--warning">未保存</span>
     </template>
 
-    <div v-if="open" class="editor reveal-host">
+    <div v-if="open" class="editor">
       <div class="editor__bar">
         <AppSegmented
           :model-value="activeTab"
@@ -276,7 +278,7 @@ watch(formAttrs, () => markDirty(), { deep: true });
           label="编辑方式"
           @update:model-value="(v: string) => switchTab(v as EditorTab)"
         />
-        <AppButton variant="ghost" size="sm" icon="copy" class="editor__copy reveal" @click="copyCurrent">
+        <AppButton variant="secondary" size="sm" icon="copy" class="editor__copy" @click="copyCurrent">
           复制
         </AppButton>
       </div>
@@ -302,7 +304,7 @@ watch(formAttrs, () => markDirty(), { deep: true });
             :range-key="rangeKey"
             @remove="formAttrs.splice(i, 1)"
           />
-          <AppButton variant="ghost" icon="plus" class="editor__add" @click="addAttr">
+          <AppButton variant="secondary" size="sm" icon="plus" class="editor__add" @click="addAttr">
             新增属性
           </AppButton>
         </div>
@@ -310,8 +312,8 @@ watch(formAttrs, () => markDirty(), { deep: true });
     </div>
 
     <template #footer>
-      <p v-if="lastError" class="error-line"><AppIcon name="alert" />{{ lastError }}</p>
-      <AppButton @click="emit('update:open', false)">取消</AppButton>
+      <p v-if="lastError" class="error-line"><AppIcon name="alert" :size="15" /><span>{{ lastError }}</span></p>
+      <AppButton :disabled="busy" @click="emit('update:open', false)">取消</AppButton>
       <AppButton variant="primary" :loading="busy" @click="save">
         {{ mode === "create" ? "创建" : "保存" }}
       </AppButton>
@@ -323,7 +325,7 @@ watch(formAttrs, () => markDirty(), { deep: true });
 .editor {
   display: flex;
   flex-direction: column;
-  gap: var(--s4);
+  gap: var(--s3);
 }
 
 .editor__bar {
@@ -340,23 +342,14 @@ watch(formAttrs, () => markDirty(), { deep: true });
   white-space: nowrap;
 }
 
-.editor__dirty-dot {
-  width: var(--s2);
-  height: var(--s2);
-  border-radius: 50%;
-  flex: none;
-  background: var(--accent);
-}
-
 .editor__copy {
-  margin-left: auto;
+  margin-inline-start: auto;
 }
 
-/* Grow with the window, but never past what leaves room for the dialog chrome. */
 .editor__pane {
-  /* 24px of padding plus whole 24px lines (18 lines at the default window height). */
-  height: clamp(264px, calc(100vh - 336px), 504px);
-  background: var(--bg-canvas);
+  height: clamp(280px, calc(100vh - 300px), 520px);
+  background: var(--bg-subtle);
+  border: 1px solid var(--border-subtle);
   border-radius: var(--r-lg);
   overflow: hidden;
 }
@@ -364,10 +357,10 @@ watch(formAttrs, () => markDirty(), { deep: true });
 .editor__form {
   height: 100%;
   overflow-y: auto;
-  padding: var(--s4) var(--s6);
+  padding: var(--s3) var(--s4);
   display: flex;
   flex-direction: column;
-  gap: var(--s2);
+  gap: 6px;
 }
 
 .editor__add {

@@ -4,6 +4,19 @@
     <meta charset="UTF-8" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        var t = localStorage.getItem("anyclient.theme") ?? localStorage.getItem("localdevtool.theme");
+        if (t === "light" || t === "dark") {
+          document.querySelector('meta[name="color-scheme"]').content = t;
+          document.documentElement.classList.toggle("dark", t === "dark");
+          document.documentElement.dataset.theme = t;
+        } else if (window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches) {
+          document.documentElement.classList.add("dark");
+        }
+      } catch (e) {}
+    </script>
     <title>anyclient</title>
   </head>
   <body>

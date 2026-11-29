@@ -1,20 +1,33 @@
-# Build output
+# Build & release output
 /bin/
 /dist/
 /packages/
+/distribution/
 /frontend/dist/
 *.syso
 /build/darwin/Assets.car
 /build/windows/nsis/MicrosoftEdgeWebview2Setup.exe
 
-# Task / Wails / npm caches
+# Task / Wails / npm / Go caches & logs
 /.task/
 /.wails/
 /node_modules/
 /frontend/node_modules/
+*.log
+npm-debug.log*
+coverage.*
+*.out
 
-# OS
+# Local-only documentation (maintainer notes, dev conventions, release guide)
+/docs/
+
+# OS & editors
 .DS_Store
-
-# Reference notes from other projects, kept locally only
-/docs/Mivark-*.md
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+*~
+.env
+.env.*

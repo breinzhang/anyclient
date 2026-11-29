@@ -2,15 +2,24 @@
 import AppIcon from "./AppIcon.vue";
 import type { IconName } from "./icons";
 
-// A quiet statement of an empty list. One line of state, optional action —
-// never a second line explaining the interface.
-withDefaults(defineProps<{ icon?: IconName; title: string; compact?: boolean }>(), { compact: false });
+withDefaults(
+  defineProps<{
+    icon?: IconName;
+    title: string;
+    description?: string;
+    compact?: boolean;
+  }>(),
+  { compact: false }
+);
 </script>
 
 <template>
   <div class="empty" :class="{ 'empty--compact': compact }">
-    <AppIcon v-if="icon" :name="icon" class="empty__icon" />
+    <span v-if="icon" class="empty__badge" aria-hidden="true">
+      <AppIcon :name="icon" :size="compact ? 18 : 22" />
+    </span>
     <p class="empty__title">{{ title }}</p>
+    <p v-if="description" class="empty__desc">{{ description }}</p>
     <div v-if="$slots.default" class="empty__action">
       <slot />
     </div>
@@ -23,27 +32,50 @@ withDefaults(defineProps<{ icon?: IconName; title: string; compact?: boolean }>(
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--s4);
-  padding: var(--s12) var(--s6);
+  gap: var(--s2);
+  padding: var(--s10) var(--s6);
   text-align: center;
+  max-inline-size: 360px;
 }
 
 .empty--compact {
-  gap: var(--s3);
-  padding: var(--s10) var(--s3);
+  gap: var(--s2);
+  padding: var(--s8) var(--s3);
 }
 
-.empty__icon {
+.empty__badge {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  margin-block-end: var(--s1);
+  border-radius: var(--r-lg);
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-subtle);
   color: var(--text-2);
+}
+
+.empty--compact .empty__badge {
+  width: 36px;
+  height: 36px;
+  border-radius: var(--r-md);
 }
 
 .empty__title {
-  font: var(--text-lead);
-  color: var(--text-2);
+  font-size: var(--fs-md);
+  font-weight: 600;
+  color: var(--text);
+  text-wrap: balance;
 }
 
 .empty--compact .empty__title {
-  font: var(--text-body);
+  font-size: var(--fs-sm);
+}
+
+.empty__desc {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+  text-wrap: pretty;
 }
 
 .empty__action {

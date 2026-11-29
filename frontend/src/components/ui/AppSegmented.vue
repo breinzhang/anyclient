@@ -1,6 +1,7 @@
 <script setup lang="ts">
-// Segmented control: the 40px-tall macOS-style toggle for 2–4 exclusive choices.
-defineProps<{
+import { ref } from "vue";
+
+const props = defineProps<{
   modelValue: string;
   options: ReadonlyArray<{ label: string; value: string }>;
   disabled?: boolean;
@@ -8,20 +9,43 @@ defineProps<{
 }>();
 
 const emit = defineEmits<{ (e: "update:modelValue", v: string): void }>();
+const btnRefs = ref<HTMLButtonElement[]>([]);
+
+function onKeydown(e: KeyboardEvent, idx: number) {
+  if (props.disabled || props.options.length === 0) return;
+  let nextIdx = -1;
+  if (e.key === "ArrowRight" || e.key === "ArrowDown") {
+    nextIdx = (idx + 1) % props.options.length;
+  } else if (e.key === "ArrowLeft" || e.key === "ArrowUp") {
+    nextIdx = (idx - 1 + props.options.length) % props.options.length;
+  } else if (e.key === "Home") {
+    nextIdx = 0;
+  } else if (e.key === "End") {
+    nextIdx = props.options.length - 1;
+  }
+  if (nextIdx >= 0) {
+    e.preventDefault();
+    emit("update:modelValue", props.options[nextIdx].value);
+    btnRefs.value[nextIdx]?.focus();
+  }
+}
 </script>
 
 <template>
   <div class="seg" role="radiogroup" :aria-label="label">
     <button
-      v-for="o in options"
+      v-for="(o, idx) in options"
       :key="o.value"
+      ref="btnRefs"
       class="seg__item"
       :class="{ 'is-active': o.value === modelValue }"
       type="button"
       role="radio"
       :aria-checked="o.value === modelValue"
+      :tabindex="o.value === modelValue ? 0 : -1"
       :disabled="disabled"
       @click="emit('update:modelValue', o.value)"
+      @keydown="onKeydown($event, idx)"
     >
       {{ o.label }}
     </button>
@@ -32,18 +56,19 @@ const emit = defineEmits<{ (e: "update:modelValue", v: string): void }>();
 .seg {
   display: inline-flex;
   flex: none;
-  padding: var(--s1);
+  padding: 2px;
   border-radius: var(--r-md);
+  border: 1px solid var(--border-subtle);
   background: var(--bg-fill);
 }
 
 .seg__item {
-  height: var(--control-h-sm);
-  padding: 0 var(--control-px);
+  min-block-size: calc(var(--control-h-sm) - 4px);
+  padding: 0.1875rem var(--control-px);
   border-radius: var(--r-sm);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   font-weight: 500;
-  line-height: 1;
+  line-height: 1.2;
   color: var(--text-2);
   white-space: nowrap;
   transition:
@@ -59,20 +84,21 @@ const emit = defineEmits<{ (e: "update:modelValue", v: string): void }>();
 .seg__item.is-active {
   background: var(--bg);
   color: var(--text);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
-}
-
-html.dark .seg__item.is-active {
-  background: var(--bg-menu);
-  box-shadow: none;
+  box-shadow: var(--shadow-sm);
 }
 
 .seg__item:disabled {
-  opacity: 0.4;
+  opacity: 0.45;
 }
 
 .seg__item:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+@media (forced-colors: active) {
+  .seg__item.is-active {
+    border: 1px solid Highlight;
+  }
 }
 </style>

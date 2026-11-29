@@ -1,10 +1,9 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from "vue";
+import { computed, inject, nextTick, ref, watch } from "vue";
 import Popover from "./Popover.vue";
 import AppIcon from "./AppIcon.vue";
+import { FIELD_CTX } from "../../lib/fieldContext";
 
-// Single-choice select. The trigger is a .field so it lines up with inputs;
-// the list is a Popover, opened below or above depending on room.
 export interface SelectOption {
   label: string;
   value: string;
@@ -27,6 +26,7 @@ const props = withDefaults(
 
 const emit = defineEmits<{ (e: "update:modelValue", v: string): void }>();
 
+const fieldCtx = inject(FIELD_CTX, null);
 const trigger = ref<HTMLButtonElement | null>(null);
 const listEl = ref<HTMLUListElement | null>(null);
 const searchEl = ref<HTMLInputElement | null>(null);
@@ -42,7 +42,6 @@ const filtered = computed(() => {
   return props.options.filter((o) => o.label.toLowerCase().includes(q));
 });
 
-// Keep the highlighted row on a real option after the list changes.
 watch(filtered, (list) => {
   if (active.value >= list.length) active.value = list.length - 1;
 });
@@ -64,7 +63,6 @@ async function show() {
   open.value = true;
 }
 
-/** Called once the list is on screen — focusing earlier silently fails. */
 function focusList() {
   (props.searchable ? searchEl.value : listEl.value)?.focus();
 }
@@ -131,6 +129,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 <template>
   <div class="select" :class="{ 'is-open': open }">
     <button
+      :id="fieldCtx?.id"
       ref="trigger"
       type="button"
       class="field select__trigger"
@@ -139,6 +138,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
       :aria-expanded="open"
       aria-haspopup="listbox"
       :aria-label="label"
+      :aria-describedby="fieldCtx?.describedBy.value"
       :disabled="disabled"
       @click="open ? close(true) : show()"
       @keydown="onTriggerKey"
@@ -163,7 +163,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
             v-model="query"
             type="text"
             class="field field--sm select__search-input"
-            placeholder="搜索"
+            placeholder="搜索…"
             aria-label="搜索"
             spellcheck="false"
             @keydown="onListKey"
@@ -201,7 +201,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 .select__trigger {
   display: flex;
   align-items: center;
-  gap: var(--s3);
+  gap: var(--s2);
   text-align: left;
   cursor: default;
 }
@@ -219,7 +219,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 }
 
 .select__value.is-placeholder {
-  color: var(--text-2);
+  color: var(--text-3);
 }
 
 .select__chevron {
@@ -232,7 +232,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 }
 
 .select__panel {
-  padding: var(--s2);
+  padding: var(--s1);
 }
 
 .select__search {
@@ -240,7 +240,7 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 }
 
 .select__list {
-  max-height: 304px;
+  max-height: 260px;
   overflow-y: auto;
   outline: none;
 }
@@ -248,16 +248,20 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 .select__option {
   display: flex;
   align-items: center;
-  gap: var(--s3);
-  height: var(--control-h);
-  padding: 0 var(--s3);
+  gap: var(--s2);
+  min-block-size: 1.875rem;
+  padding: 0.25rem var(--s2);
   border-radius: var(--r-sm);
-  font-size: 14px;
+  font-size: var(--fs-sm);
   cursor: default;
 }
 
 .select__option.is-active {
   background: var(--bg-hover);
+}
+
+.select__option.is-selected {
+  font-weight: 500;
 }
 
 .select__option-label {
@@ -273,8 +277,8 @@ function onDismiss(reason: "press" | "escape" | "focus") {
 }
 
 .select__empty {
-  padding: var(--s3);
-  font-size: 14px;
+  padding: var(--s2);
+  font-size: var(--fs-sm);
   color: var(--text-2);
 }
 </style>
