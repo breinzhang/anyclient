@@ -31,19 +31,23 @@ jobs:
         with:
           go-version: "1.26"
       - name: Vet
-        run: go vet ./...
+        run: |
+          # main.go embeds frontend/dist (gitignored); create a placeholder so go vet checks main too.
+          mkdir -p frontend/dist
+          : > frontend/dist/index.html
+          go vet -tags purego ./...
       - name: Lint
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.15.0
-          args: ./internal/...
+          args: --build-tags=purego ./internal/...
       - name: Wait for LocalStack
         run: |
           until curl -fsS http://localhost:4566/_localstack/health | jq -e '.services.s3 == "available" and .services.dynamodb == "available"' >/dev/null; do
             sleep 2
           done
       - name: Test
-        run: go test -race -count=1 ./internal/...
+        run: go test -race -count=1 -tags purego ./internal/...
 
   frontend:
     name: Frontend
