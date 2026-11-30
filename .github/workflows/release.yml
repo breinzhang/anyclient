@@ -78,10 +78,26 @@ jobs:
       - name: Install NSIS
         if: matrix.os == 'windows'
         run: |
+          NSIS_DIR="/c/Program Files (x86)/NSIS"
+          export PATH="$NSIS_DIR:$PATH"
           if ! command -v makensis >/dev/null; then
-            choco install nsis --yes --no-progress
-            echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+            for attempt in 1 2 3; do
+              if choco install nsis --yes --no-progress && [ -x "$NSIS_DIR/makensis.exe" ]; then
+                break
+              fi
+              echo "choco install nsis attempt $attempt failed, retrying..."
+              sleep $((attempt * 5))
+            done
           fi
+          if ! command -v makensis >/dev/null && command -v winget >/dev/null; then
+            winget install --id NSIS.NSIS --exact --silent --accept-package-agreements --accept-source-agreements || true
+          fi
+          if ! command -v makensis >/dev/null; then
+            echo "makensis still not found after install attempts" >&2
+            exit 1
+          fi
+          echo "C:\Program Files (x86)\NSIS" >> "$GITHUB_PATH"
+          makensis -VERSION
       - name: Install frontend dependencies
         working-directory: frontend
         run: npm ci
