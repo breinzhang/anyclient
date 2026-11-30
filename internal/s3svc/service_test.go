@@ -157,6 +157,94 @@ func TestLocalStackS3(t *testing.T) {
 	}
 }
 
+func TestLocalStackS3NestedPrefixes(t *testing.T) {
+	store := localStackUp(t)
+	svc := s3svc.NewService(store)
+
+	nestedBucket := "anyclient-nested-itest"
+	drain := func() {
+		if list, err := svc.ListObjects(lsProfile, nestedBucket, "", "", 1000); err == nil {
+			var keys []string
+			for _, o := range list.Objects {
+				keys = append(keys, o.Key)
+			}
+			if len(keys) > 0 {
+				_, _ = svc.DeleteObjects(lsProfile, nestedBucket, keys)
+			}
+		}
+		// Ensure deep keys are also removed when delimiter is empty in direct drain.
+		for _, pfx := range []string{"l1/l2/l3/l4/", "l1/l2/l3/", "l1/l2/", "l1/"} {
+			if list, err := svc.ListObjects(lsProfile, nestedBucket, pfx, "", 1000); err == nil {
+				var keys []string
+				for _, o := range list.Objects {
+					keys = append(keys, o.Key)
+				}
+				if len(keys) > 0 {
+					_, _ = svc.DeleteObjects(lsProfile, nestedBucket, keys)
+				}
+			}
+		}
+		_ = svc.DeleteBucket(lsProfile, nestedBucket)
+	}
+	drain()
+	defer drain()
+
+	if err := svc.CreateBucket(lsProfile, nestedBucket, false); err != nil {
+		t.Fatalf("CreateBucket: %v", err)
+	}
+
+	tmp := filepath.Join(t.TempDir(), "sample.txt")
+	if err := os.WriteFile(tmp, []byte("nested"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	testKeys := []string{
+		"l1/f1.txt",
+		"l1/l2/f2.txt",
+		"l1/l2/l3/f3.txt",
+		"l1/l2/l3/l4/f4.txt",
+	}
+	for _, k := range testKeys {
+		if err := svc.PutObject(lsProfile, nestedBucket, k, tmp); err != nil {
+			t.Fatalf("PutObject %s: %v", k, err)
+		}
+	}
+
+	steps := []struct {
+		prefix       string
+		wantPrefixes []string
+		wantObjects  []string
+	}{
+		{prefix: "", wantPrefixes: []string{"l1/"}, wantObjects: []string{}},
+		{prefix: "l1/", wantPrefixes: []string{"l1/l2/"}, wantObjects: []string{"l1/f1.txt"}},
+		{prefix: "l1/l2/", wantPrefixes: []string{"l1/l2/l3/"}, wantObjects: []string{"l1/l2/f2.txt"}},
+		{prefix: "l1/l2/l3/", wantPrefixes: []string{"l1/l2/l3/l4/"}, wantObjects: []string{"l1/l2/l3/f3.txt"}},
+		{prefix: "l1/l2/l3/l4/", wantPrefixes: nil, wantObjects: []string{"l1/l2/l3/l4/f4.txt"}},
+	}
+
+	for _, st := range steps {
+		res, err := svc.ListObjects(lsProfile, nestedBucket, st.prefix, "", 100)
+		if err != nil {
+			t.Fatalf("ListObjects(%q): %v", st.prefix, err)
+		}
+		if len(res.Prefixes) != len(st.wantPrefixes) {
+			t.Fatalf("prefix %q: got prefixes %v, want %v", st.prefix, res.Prefixes, st.wantPrefixes)
+		}
+		for i, wp := range st.wantPrefixes {
+			if res.Prefixes[i] != wp {
+				t.Fatalf("prefix %q: got prefixes[%d]=%q, want %q", st.prefix, i, res.Prefixes[i], wp)
+			}
+		}
+		if len(res.Objects) != len(st.wantObjects) {
+			t.Fatalf("prefix %q: got %d objects (%+v), want %v", st.prefix, len(res.Objects), res.Objects, st.wantObjects)
+		}
+		for i, wo := range st.wantObjects {
+			if res.Objects[i].Key != wo {
+				t.Fatalf("prefix %q: got objects[%d]=%q, want %q", st.prefix, i, res.Objects[i].Key, wo)
+			}
+		}
+	}
+}
+
 func fmtInt(i int) string {
 	if i == 0 {
 		return "0"

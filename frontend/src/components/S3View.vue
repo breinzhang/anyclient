@@ -18,6 +18,7 @@ import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { humanSize, humanTime } from "../lib/format";
 import { activeS3Conn, errMsg, openConnModal, sidebarOpen } from "../lib/state";
+import { buildS3PathSegments, s3DisplayName, splitS3Prefix } from "../lib/s3path";
 import { onS3Progress } from "../lib/events";
 import * as S3 from "../../bindings/github.com/brein/awstool/internal/s3svc/service";
 import type {
@@ -61,6 +62,8 @@ function selectBucket(name: string) {
   rows.value = [];
   nextToken.value = "";
   tokenStack.value = [];
+  currentPageToken.value = "";
+  currentRowKey.value = null;
   if (name) void loadObjects();
 }
 
@@ -152,10 +155,11 @@ const prefix = computed(() => prefixParts.value.join(""));
 async function loadObjects(token = "", resetStack = true) {
   if (!currentBucket.value || !connName.value) return;
   const bucket = currentBucket.value;
+  const curPrefix = prefix.value;
   const seq = ++loadSeq;
   loading.value = true;
   try {
-    const res = await S3.ListObjects(connName.value, bucket, prefix.value + filter.value, token, pageSize.value);
+    const res = await S3.ListObjects(connName.value, bucket, curPrefix + filter.value, token, pageSize.value);
     if (seq !== loadSeq || bucket !== currentBucket.value) return;
     const folders: ObjectRow[] = (res.prefixes ?? []).map((p) => ({
       key: p,
@@ -164,7 +168,9 @@ async function loadObjects(token = "", resetStack = true) {
       etag: "",
       prefix: true,
     }));
-    const objects: ObjectRow[] = res.objects ?? [];
+    const objects: ObjectRow[] = (res.objects ?? []).filter(
+      (o) => !(curPrefix && o.key === curPrefix && o.size === 0)
+    );
     rows.value = [...folders, ...objects].sort(
       (a, b) => Number(!!b.prefix) - Number(!!a.prefix) || displayName(a).localeCompare(displayName(b))
     );
@@ -180,7 +186,7 @@ async function loadObjects(token = "", resetStack = true) {
 }
 
 function displayName(row: ObjectRow): string {
-  return row.key.slice(prefix.value.length);
+  return s3DisplayName(row.key, prefix.value);
 }
 
 function refresh() {
@@ -209,7 +215,7 @@ function onPageSizeChange(n: number) {
 }
 
 function enterPrefix(p: string) {
-  prefixParts.value.push(p);
+  prefixParts.value = splitS3Prefix(p);
   filter.value = "";
   void loadObjects();
 }
@@ -220,10 +226,7 @@ function gotoLevel(i: number) {
   void loadObjects();
 }
 
-const pathSegments = computed(() => [
-  { name: currentBucket.value, level: 0 },
-  ...prefixParts.value.map((p, i) => ({ name: p.replace(/\/$/, ""), level: i + 1 })),
-]);
+const pathSegments = computed(() => buildS3PathSegments(currentBucket.value, prefixParts.value));
 
 function onFilterInput(v: string) {
   filter.value = v;
