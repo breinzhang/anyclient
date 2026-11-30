@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-11-30
+
+### Fixed
+
+- **S3**: fix nested prefix navigation beyond level 2 where entering a
+  subdirectory duplicated parent prefixes in both the breadcrumb and
+  `ListObjectsV2` requests, and filter 0-byte directory marker objects matching
+  the current prefix.
+
 ## [0.1.0] - 2026-11-25
 
 First public release.
@@ -36,5 +45,6 @@ First public release.
 - Installers for macOS Apple Silicon (DMG / ZIP) and Windows x64 (NSIS /
   portable ZIP), plus an npm launcher with per-platform packages.
 
-[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/breinzhang/anyclient/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/breinzhang/anyclient/releases/tag/v0.1.0
