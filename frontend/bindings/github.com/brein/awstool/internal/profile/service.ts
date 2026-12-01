@@ -67,6 +67,14 @@ export function GetConfigPath(): $CancellablePromise<string> {
 }
 
 /**
+ * ListAWSProfiles returns the names in the local AWS shared files. The SDK
+ * resolves all profile settings and credentials when a connection uses one.
+ */
+export function ListAWSProfiles(): $CancellablePromise<string[] | null> {
+    return $Call.ByID(2707453132);
+}
+
+/**
  * DynamoDB connection management.
  */
 export function ListDynamoDBConns(): $CancellablePromise<$models.AWSConn[] | null> {

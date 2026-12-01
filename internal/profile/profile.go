@@ -34,6 +34,7 @@ type AWSConn struct {
 	Name            string `json:"name"`
 	EndpointURL     string `json:"endpointURL"`
 	Region          string `json:"region"`
+	AWSProfile      string `json:"awsProfile,omitempty"`
 	AccessKeyID     string `json:"accessKeyID"`
 	SecretAccessKey string `json:"secretAccessKey"`
 	SessionToken    string `json:"sessionToken,omitempty"`

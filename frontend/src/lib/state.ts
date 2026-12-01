@@ -18,6 +18,14 @@ export const activeDDBConn = ref<AWSConn | null>(null);
 export const activeS3Conn = ref<AWSConn | null>(null);
 export const activeRedisConn = ref<RedisConn | null>(null);
 
+export function awsConnMeta(c: AWSConn): string {
+  if (c.awsProfile) {
+    const profile = `AWS Profile ${c.awsProfile}`;
+    return c.region ? `${profile} · ${c.region}` : profile;
+  }
+  return [c.endpointURL || "AWS", c.region || "us-east-1"].join(" · ");
+}
+
 export async function refreshConns(): Promise<void> {
   const [d, s, r] = await Promise.all([
     ProfileSvc.ListDynamoDBConns().catch(() => []),

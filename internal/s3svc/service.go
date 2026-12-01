@@ -134,7 +134,7 @@ func (s *Service) TestConn(c profile.AWSConn) (ConnTestResult, error) {
 	}
 	return ConnTestResult{
 		Endpoint:  c.EndpointURL,
-		Region:    c.Region,
+		Region:    client.Options().Region,
 		Buckets:   int32(len(out.Buckets)),
 		ElapsedMs: time.Since(start).Milliseconds(),
 	}, nil
@@ -171,14 +171,7 @@ func (s *Service) CreateBucket(connName, name string, versioning bool) error {
 		return err
 	}
 	input := &s3.CreateBucketInput{Bucket: &name}
-	p, err := s.store.GetS3(connName)
-	if err != nil {
-		return err
-	}
-	region := p.Region
-	if region == "" {
-		region = "us-east-1"
-	}
+	region := client.Options().Region
 	if region != "us-east-1" {
 		input.CreateBucketConfiguration = &s3types.CreateBucketConfiguration{
 			LocationConstraint: s3types.BucketLocationConstraint(region),

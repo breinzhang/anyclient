@@ -9,6 +9,7 @@ export interface AWSConn {
     "name": string;
     "endpointURL": string;
     "region": string;
+    "awsProfile"?: string;
     "accessKeyID": string;
     "secretAccessKey": string;
     "sessionToken"?: string;

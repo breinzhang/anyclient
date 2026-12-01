@@ -156,7 +156,7 @@ func (s *Service) TestConn(c profile.AWSConn) (ConnTestResult, error) {
 	}
 	return ConnTestResult{
 		Endpoint:  c.EndpointURL,
-		Region:    c.Region,
+		Region:    client.Options().Region,
 		Tables:    int32(len(names)),
 		ElapsedMs: time.Since(start).Milliseconds(),
 	}, nil

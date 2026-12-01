@@ -94,7 +94,9 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
 
 3. 点 **测试连接**，保存，然后在顶部的下拉框里选中这个连接。
 
-连接真实 AWS 时，Endpoint 留空，填入 Region 和凭证。临时凭证配合 Session Token 字段使用。
+使用 AWS SSO 时，先在终端运行 `aws sso login --profile dev`。在 DynamoDB 或 S3 的连接表单里，
+将「凭证来源」设为 **AWS Profile**，选择 `dev`，再测试并保存连接。Region 留空时沿用 AWS 配置。
+如果 SSO 会话过期，重新运行同一条登录命令即可重试。
 
 ## 配置
 

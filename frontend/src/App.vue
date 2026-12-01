@@ -11,6 +11,7 @@ import {
   activeDDBConn,
   activeRedisConn,
   activeS3Conn,
+  awsConnMeta,
   openConnModal,
   refreshConns,
   sidebarOpen,
@@ -46,7 +47,7 @@ const connEndpointMeta = computed(() => {
     const addrs = (c.addrs ?? []).join(", ");
     return c.cluster ? `Cluster · ${addrs}` : addrs;
   }
-  return [c.endpointURL || "AWS", c.region || "us-east-1"].join(" · ");
+  return awsConnMeta(c);
 });
 
 const themeLabel = computed(() => {

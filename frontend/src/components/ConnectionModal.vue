@@ -15,6 +15,7 @@ import {
   activeRedisConn,
   activeS3Conn,
   activateConn,
+  awsConnMeta,
   connModal,
   ddbConns,
   errMsg,
@@ -51,7 +52,7 @@ const testing = ref(false);
 const formError = ref("");
 const testStatus = ref<{ ok: boolean; text: string } | null>(null);
 
-type AWSForm = Omit<AWSConn, "sessionToken"> & { sessionToken: string };
+type AWSForm = Omit<AWSConn, "awsProfile" | "sessionToken"> & { awsProfile: string; sessionToken: string };
 type RedisForm = Omit<RedisConn, "username" | "password"> & { username: string; password: string };
 
 function blankAWS(): AWSForm {
@@ -59,6 +60,7 @@ function blankAWS(): AWSForm {
     name: "",
     endpointURL: "",
     region: "us-east-1",
+    awsProfile: "",
     accessKeyID: "",
     secretAccessKey: "",
     sessionToken: "",
@@ -72,6 +74,18 @@ function blankRedis(): RedisForm {
 }
 
 const aws = reactive<AWSForm>(blankAWS());
+const useAWSProfile = ref(false);
+const profileRegion = ref("");
+const profileSelect = ref<HTMLSelectElement | null>(null);
+const profileNames = ref<string[]>([]);
+const loadingProfiles = ref(false);
+const profileError = ref("");
+const profileHint = computed(() => {
+  if (loadingProfiles.value) return "正在读取本机 AWS Profile…";
+  if (profileError.value) return "读取失败，请检查 AWS 配置文件后刷新。";
+  if (profileNames.value.length === 0) return "未找到 AWS Profile。运行 aws configure sso 创建后刷新。";
+  return "使用 AWS CLI 的登录会话。会话过期时运行 aws sso login --profile <profile> 后重试。";
+});
 const redis = reactive<RedisForm>(blankRedis());
 const addrText = ref("");
 
@@ -86,11 +100,32 @@ watch(
   }
 );
 
+watch(
+  () => connModal.open && mode.value === "form" && !isRedis.value && useAWSProfile.value,
+  (visible) => { if (visible) void loadAWSProfiles(); }
+);
+
+async function loadAWSProfiles() {
+  if (loadingProfiles.value) return;
+  loadingProfiles.value = true;
+  profileError.value = "";
+  try {
+    profileNames.value = await ProfileSvc.ListAWSProfiles() ?? [];
+  } catch (e) {
+    profileNames.value = [];
+    profileError.value = errMsg(e);
+  } finally {
+    loadingProfiles.value = false;
+  }
+}
+
 function openCreate() {
   editingName.value = "";
   formError.value = "";
   testStatus.value = null;
   Object.assign(aws, blankAWS());
+  useAWSProfile.value = false;
+  profileRegion.value = "";
   Object.assign(redis, blankRedis());
   addrText.value = redis.addrs?.join("\n") ?? "";
   mode.value = "form";
@@ -104,7 +139,9 @@ function openEdit(c: AWSConn | RedisConn) {
     Object.assign(redis, JSON.parse(JSON.stringify(c)));
     addrText.value = c.addrs?.join("\n") ?? "";
   } else {
-    Object.assign(aws, JSON.parse(JSON.stringify(c)));
+    useAWSProfile.value = !!c.awsProfile;
+    profileRegion.value = c.awsProfile ? c.region : "";
+    Object.assign(aws, blankAWS(), { ...c, region: c.awsProfile ? blankAWS().region : c.region });
   }
   mode.value = "form";
 }
@@ -119,6 +156,17 @@ function onLocalStack(v: boolean) {
   if (isS3.value) aws.pathStyle = true;
 }
 
+function awsPayload(): AWSConn {
+  if (!useAWSProfile.value) return { ...aws, awsProfile: "" };
+  return {
+    ...blankAWS(),
+    name: aws.name,
+    awsProfile: aws.awsProfile,
+    region: profileRegion.value.trim(),
+    pathStyle: aws.pathStyle,
+  };
+}
+
 function syncAddrs() {
   redis.addrs = addrText.value
     .split(/[\n,;]+/)
@@ -127,7 +175,9 @@ function syncAddrs() {
 }
 
 async function save() {
+  if (saving.value || testing.value) return;
   formError.value = "";
+  if (!isRedis.value && useAWSProfile.value && (loadingProfiles.value || !profileSelect.value?.reportValidity())) return;
   const name = (isRedis.value ? redis.name : aws.name).trim();
   if (!name) {
     formError.value = "请填写连接名称";
@@ -143,8 +193,8 @@ async function save() {
   saving.value = true;
   try {
     if (isRedis.value) await ProfileSvc.SaveRedisConn({ ...redis });
-    else if (isS3.value) await ProfileSvc.SaveS3Conn({ ...aws });
-    else await ProfileSvc.SaveDynamoDBConn({ ...aws });
+    else if (isS3.value) await ProfileSvc.SaveS3Conn(awsPayload());
+    else await ProfileSvc.SaveDynamoDBConn(awsPayload());
     toast("已保存连接");
     await refreshConns();
     if (!active.value) await activateConn(service.value, name);
@@ -173,6 +223,7 @@ async function remove(c: AWSConn | RedisConn) {
 async function testConn() {
   formError.value = "";
   testStatus.value = null;
+  if (!isRedis.value && useAWSProfile.value && (loadingProfiles.value || !profileSelect.value?.reportValidity())) return;
   testing.value = true;
   try {
     let summary: string;
@@ -181,10 +232,10 @@ async function testConn() {
       const r = await Redis.TestConn({ ...redis });
       summary = `${r.mode} · ${r.dbSize} 个 Key (${r.elapsedMs}ms)`;
     } else if (isS3.value) {
-      const r = await S3.TestConn({ ...aws });
+      const r = await S3.TestConn(awsPayload());
       summary = `${r.buckets} 个 Bucket (${r.elapsedMs}ms)`;
     } else {
-      const r = await DDB.TestConn({ ...aws });
+      const r = await DDB.TestConn(awsPayload());
       summary = `${r.tables} 张表 (${r.elapsedMs}ms)`;
     }
     testStatus.value = { ok: true, text: `连接成功 · ${summary}` };
@@ -200,7 +251,7 @@ function metaOf(c: AWSConn | RedisConn): string {
     const addrs = (c.addrs ?? []).join(", ");
     return c.cluster ? `cluster · ${addrs}` : addrs;
   }
-  const parts = [c.endpointURL || "AWS", c.region || "us-east-1"];
+  const parts = [awsConnMeta(c)];
   if (isS3.value) parts.push(c.pathStyle ? "Path Style" : "Virtual Host");
   return parts.join(" · ");
 }
@@ -280,29 +331,67 @@ function metaOf(c: AWSConn | RedisConn): string {
       </template>
 
       <template v-else>
-        <AppField label="LocalStack" hint="开启后自动补全本地测试端点与凭证">
-          <AppSwitch :model-value="aws.isLocalStack" label="LocalStack" :disabled="saving" @update:model-value="onLocalStack" />
-        </AppField>
-        <AppField label="Endpoint" hint="留空将使用标准 AWS 服务端点">
-          <AppInput
-            v-model="aws.endpointURL"
-            mono
-            :placeholder="isS3 ? 'http://localhost:9000' : 'http://localhost:8000'"
-            :disabled="saving"
+        <AppField label="凭证来源">
+          <AppSegmented
+            :model-value="useAWSProfile ? 'profile' : 'manual'"
+            :options="[
+              { label: '手动配置', value: 'manual' },
+              { label: 'AWS Profile', value: 'profile' },
+            ]"
+            label="凭证来源"
+            :disabled="saving || testing"
+            @update:model-value="(v: string) => { useAWSProfile = v === 'profile'; testStatus = null; }"
           />
         </AppField>
-        <AppField label="Region">
-          <AppInput v-model="aws.region" placeholder="us-east-1" mono :disabled="saving" />
-        </AppField>
-        <AppField label="Access Key">
-          <AppInput v-model="aws.accessKeyID" mono :disabled="saving" />
-        </AppField>
-        <AppField label="Secret Key">
-          <AppInput v-model="aws.secretAccessKey" type="password" reveal mono :disabled="saving" />
-        </AppField>
-        <AppField label="Session Token">
-          <AppInput v-model="aws.sessionToken" type="password" reveal mono placeholder="可选" :disabled="saving" />
-        </AppField>
+        <template v-if="useAWSProfile">
+          <AppField v-slot="{ id, describedBy }" label="AWS Profile" required :hint="profileHint" :error="profileError">
+            <select
+              :id="id"
+              ref="profileSelect"
+              v-model="aws.awsProfile"
+              class="field mono"
+              :aria-describedby="describedBy"
+              :disabled="saving || testing || loadingProfiles"
+              required
+              @change="testStatus = null"
+            >
+              <option value="" disabled>选择 Profile</option>
+              <option v-if="aws.awsProfile && !profileNames.includes(aws.awsProfile)" :value="aws.awsProfile">
+                {{ aws.awsProfile }}{{ loadingProfiles || profileError ? '' : '（未找到）' }}
+              </option>
+              <option v-for="name in profileNames" :key="name" :value="name">{{ name }}</option>
+            </select>
+            <AppIconButton icon="refresh" label="刷新 AWS Profile" :disabled="saving || testing" :loading="loadingProfiles" @click="loadAWSProfiles" />
+          </AppField>
+          <AppField label="Region" hint="留空时使用 AWS 配置中的 Region。">
+            <AppInput v-model="profileRegion" placeholder="例如 ap-southeast-1" mono :disabled="saving || testing" />
+          </AppField>
+        </template>
+        <template v-else>
+          <AppField label="LocalStack" hint="开启后自动补全本地测试端点与凭证">
+            <AppSwitch :model-value="aws.isLocalStack" label="LocalStack" :disabled="saving" @update:model-value="onLocalStack" />
+          </AppField>
+          <AppField label="Endpoint" hint="留空将使用标准 AWS 服务端点">
+            <AppInput
+              v-model="aws.endpointURL"
+              mono
+              :placeholder="isS3 ? 'http://localhost:9000' : 'http://localhost:8000'"
+              :disabled="saving"
+            />
+          </AppField>
+          <AppField label="Region">
+            <AppInput v-model="aws.region" placeholder="us-east-1" mono :disabled="saving" />
+          </AppField>
+          <AppField label="Access Key">
+            <AppInput v-model="aws.accessKeyID" mono :disabled="saving" />
+          </AppField>
+          <AppField label="Secret Key">
+            <AppInput v-model="aws.secretAccessKey" type="password" reveal mono :disabled="saving" />
+          </AppField>
+          <AppField label="Session Token">
+            <AppInput v-model="aws.sessionToken" type="password" reveal mono placeholder="可选" :disabled="saving" />
+          </AppField>
+        </template>
         <AppField v-if="isS3" label="寻址风格">
           <AppSegmented
             :model-value="aws.pathStyle ? 'path' : 'vhost'"
@@ -323,9 +412,9 @@ function metaOf(c: AWSConn | RedisConn): string {
         <AppButton variant="primary" icon="plus" @click="openCreate">新建连接</AppButton>
       </template>
       <template v-else>
-        <AppButton class="conn-form__test" :loading="testing" @click="testConn">测试连接</AppButton>
+        <AppButton class="conn-form__test" :loading="testing" :disabled="saving || (useAWSProfile && !isRedis && loadingProfiles)" @click="testConn">测试连接</AppButton>
         <AppButton :disabled="saving" @click="mode = 'list'">返回列表</AppButton>
-        <AppButton type="submit" form="conn-modal-form" variant="primary" :loading="saving">保存</AppButton>
+        <AppButton type="submit" form="conn-modal-form" variant="primary" :loading="saving" :disabled="testing || (useAWSProfile && !isRedis && loadingProfiles)">保存</AppButton>
       </template>
     </template>
   </AppModal>

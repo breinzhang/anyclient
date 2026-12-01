@@ -38,7 +38,7 @@ provide(FIELD_CTX, { id: fieldId, describedBy, invalid });
     </label>
     <div class="form-row__body">
       <div class="form-row__control">
-        <slot />
+        <slot :id="fieldId" :described-by="describedBy" />
       </div>
       <p v-if="hint" :id="hintId" class="form-row__hint">{{ hint }}</p>
       <p v-if="error" :id="errorId" class="form-row__error">

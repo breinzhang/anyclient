@@ -3,6 +3,8 @@ package awscfg
 
 import (
 	"context"
+	"fmt"
+	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -13,10 +15,12 @@ import (
 	"github.com/brein/awstool/internal/profile"
 )
 
-// Build constructs an aws.Config for the given connection.
-// LocalStack connections get dummy credentials; the connection's endpoint
-// overrides the service base endpoint so all API calls hit it directly.
+// Build loads the selected AWS profile or applies the connection's manual settings.
+// Manual connections can override the endpoint and use dummy LocalStack credentials.
 func Build(ctx context.Context, c profile.AWSConn) (aws.Config, error) {
+	if c.AWSProfile != "" {
+		return buildFromProfile(ctx, c)
+	}
 	region := c.Region
 	if region == "" {
 		region = "us-east-1"
@@ -40,6 +44,40 @@ func Build(ctx context.Context, c profile.AWSConn) (aws.Config, error) {
 		opts = append(opts, config.WithBaseEndpoint(c.EndpointURL))
 	}
 	return config.LoadDefaultConfig(ctx, opts...)
+}
+
+func buildFromProfile(ctx context.Context, c profile.AWSConn) (aws.Config, error) {
+	opts := []func(*config.LoadOptions) error{config.WithSharedConfigProfile(c.AWSProfile)}
+	if c.Region != "" {
+		opts = append(opts, config.WithRegion(c.Region))
+	}
+	cfg, err := config.LoadDefaultConfig(ctx, opts...)
+	if err != nil {
+		return aws.Config{}, fmt.Errorf("load AWS profile %q: %w", c.AWSProfile, err)
+	}
+	if cfg.Region == "" {
+		cfg.Region = "us-east-1"
+	}
+	if cache, ok := cfg.Credentials.(*aws.CredentialsCache); ok {
+		sources := cache.ProviderSources()
+		if slices.Contains(sources, aws.CredentialSourceSSO) || slices.Contains(sources, aws.CredentialSourceSSOLegacy) {
+			cfg.Credentials = ssoCredentials{cache, c.AWSProfile}
+		}
+	}
+	return cfg, nil
+}
+
+type ssoCredentials struct {
+	*aws.CredentialsCache
+	profile string
+}
+
+func (c ssoCredentials) Retrieve(ctx context.Context) (aws.Credentials, error) {
+	creds, err := c.CredentialsCache.Retrieve(ctx)
+	if err != nil {
+		return creds, fmt.Errorf("AWS profile %q: %w. If the SSO session is missing or expired, run aws sso login --profile <profile>", c.profile, err)
+	}
+	return creds, nil
 }
 
 // DynamoDBClient builds a DynamoDB client from a connection.

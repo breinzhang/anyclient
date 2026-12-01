@@ -104,8 +104,10 @@ Notes on the first launch:
 
 3. Click **Test connection** (测试连接), save, and select the connection in the drop-down at the top.
 
-For real AWS, leave the endpoint empty and enter the region and your credentials. Temporary
-credentials work with the session token field.
+To connect with AWS SSO, run `aws sso login --profile dev` in your terminal. In the DynamoDB or S3
+connection form, choose **AWS Profile** as the credential source, select `dev`, then test and save
+the connection. Leave Region blank to use the AWS configuration. If the SSO session expires,
+run the same login command and retry.
 
 ## Configuration
 
