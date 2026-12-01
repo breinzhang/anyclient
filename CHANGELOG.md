@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-01
+
 ### Added
 
 - **DynamoDB and S3** can connect through a named AWS Profile and reuse an AWS CLI SSO session. Leave Region blank to use the AWS configuration or set it for an individual connection.
@@ -49,6 +51,7 @@ First public release.
 - Installers for macOS Apple Silicon (DMG / ZIP) and Windows x64 (NSIS /
   portable ZIP), plus an npm launcher with per-platform packages.
 
-[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/breinzhang/anyclient/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/breinzhang/anyclient/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/breinzhang/anyclient/releases/tag/v0.1.0
