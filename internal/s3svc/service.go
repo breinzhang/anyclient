@@ -7,6 +7,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"net/url"
 	"os"
 	"sync"
 	"time"
@@ -207,29 +208,43 @@ func (s *Service) DeleteBucket(connName, name string) error {
 
 // ListObjects lists a page of objects plus common prefixes (folders).
 func (s *Service) ListObjects(connName, bucket, prefix, token string, pageSize int32) (ListResult, error) {
-	ctx := context.Background()
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
 	client, _, _, err := s.clients(ctx, connName)
 	if err != nil {
 		return ListResult{}, err
 	}
 	input := &s3.ListObjectsV2Input{
-		Bucket:    &bucket,
-		Prefix:    strPtrIfSet(prefix),
-		Delimiter: strPtr("/"),
+		Bucket:       &bucket,
+		Prefix:       strPtrIfSet(prefix),
+		Delimiter:    strPtr("/"),
+		EncodingType: s3types.EncodingTypeUrl, // Allow keys containing characters that XML cannot represent.
 	}
 	if token != "" {
 		input.ContinuationToken = &token
 	}
 	if pageSize > 0 {
-		input.MaxKeys = &pageSize
+		maxKeys := min(pageSize, 1000)
+		input.MaxKeys = &maxKeys
 	}
 	out, err := client.ListObjectsV2(ctx, input)
 	if err != nil {
 		return ListResult{}, err
 	}
-	res := ListResult{Objects: []ObjectInfo{}}
+	nextToken := deref(out.NextContinuationToken)
+	if out.IsTruncated != nil && *out.IsTruncated && nextToken == "" {
+		return ListResult{}, fmt.Errorf("S3 response is truncated but has no continuation token")
+	}
+	if nextToken != "" && nextToken == token {
+		return ListResult{}, fmt.Errorf("S3 returned the same continuation token")
+	}
+	res := ListResult{Objects: []ObjectInfo{}, NextToken: nextToken}
 	for _, o := range out.Contents {
-		info := ObjectInfo{Key: *o.Key, ETag: deref(o.ETag)}
+		key, err := decodeListKey(o.Key, out.EncodingType)
+		if err != nil {
+			return ListResult{}, err
+		}
+		info := ObjectInfo{Key: key, ETag: deref(o.ETag)}
 		if o.Size != nil {
 			info.Size = *o.Size
 		}
@@ -239,12 +254,28 @@ func (s *Service) ListObjects(connName, bucket, prefix, token string, pageSize i
 		res.Objects = append(res.Objects, info)
 	}
 	for _, p := range out.CommonPrefixes {
-		res.Prefixes = append(res.Prefixes, *p.Prefix)
-	}
-	if out.NextContinuationToken != nil {
-		res.NextToken = *out.NextContinuationToken
+		prefix, err := decodeListKey(p.Prefix, out.EncodingType)
+		if err != nil {
+			return ListResult{}, err
+		}
+		res.Prefixes = append(res.Prefixes, prefix)
 	}
 	return res, nil
+}
+
+func decodeListKey(value *string, encoding s3types.EncodingType) (string, error) {
+	key := deref(value)
+	if key == "" {
+		return "", fmt.Errorf("S3 response contains an empty key or common prefix")
+	}
+	if encoding != s3types.EncodingTypeUrl {
+		return key, nil
+	}
+	decoded, err := url.PathUnescape(key)
+	if err != nil {
+		return "", fmt.Errorf("decode S3 list key %q: %w", key, err)
+	}
+	return decoded, nil
 }
 
 // progressReader counts streamed bytes and emits throttled progress events:

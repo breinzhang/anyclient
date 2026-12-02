@@ -58,12 +58,8 @@ function selectBucket(name: string) {
   if (name === currentBucket.value) return;
   currentBucket.value = name;
   prefixParts.value = [];
-  filter.value = "";
-  rows.value = [];
-  nextToken.value = "";
-  tokenStack.value = [];
-  currentPageToken.value = "";
-  currentRowKey.value = null;
+  filter.value = appliedFilter.value = "";
+  resetObjectPage();
   if (name) void loadObjects();
 }
 
@@ -141,26 +137,41 @@ const pageSize = ref(PAGE_SIZES.includes(savedS3PageSize) ? savedS3PageSize : 50
 const rows = ref<ObjectRow[]>([]);
 const prefixParts = ref<string[]>([]);
 const nextToken = ref("");
-const tokenStack = ref<string[]>([]);
-const currentPageToken = ref("");
+const pageTokens = ref([""]);
 const loading = ref(false);
+const listFailure = ref<{ message: string; tokens: string[] } | null>(null);
 let loadSeq = 0;
 
 const selected = ref<string[]>([]);
 const currentRowKey = ref<string | null>(null);
 const filter = ref("");
+const appliedFilter = ref("");
 
 const prefix = computed(() => prefixParts.value.join(""));
 
-async function loadObjects(token = "", resetStack = true) {
-  if (!currentBucket.value || !connName.value) return;
+function resetObjectPage() {
+  ++loadSeq;
+  loading.value = false;
+  listFailure.value = null;
+  rows.value = [];
+  nextToken.value = "";
+  pageTokens.value = [""];
+  selected.value = [];
+  currentRowKey.value = null;
+}
+
+async function loadObjects(tokens = [""]) {
+  const conn = connName.value;
   const bucket = currentBucket.value;
+  if (!conn || !bucket) return;
+  const token = tokens[tokens.length - 1];
   const curPrefix = prefix.value;
   const seq = ++loadSeq;
+  listFailure.value = null;
   loading.value = true;
   try {
-    const res = await S3.ListObjects(connName.value, bucket, curPrefix + filter.value, token, pageSize.value);
-    if (seq !== loadSeq || bucket !== currentBucket.value) return;
+    const res = await S3.ListObjects(conn, bucket, curPrefix + appliedFilter.value, token, pageSize.value);
+    if (seq !== loadSeq || conn !== connName.value) return;
     const folders: ObjectRow[] = (res.prefixes ?? []).map((p) => ({
       key: p,
       size: 0,
@@ -175,15 +186,19 @@ async function loadObjects(token = "", resetStack = true) {
       (a, b) => Number(!!b.prefix) - Number(!!a.prefix) || displayName(a).localeCompare(displayName(b))
     );
     nextToken.value = res.nextToken ?? "";
-    currentPageToken.value = token;
-    if (resetStack) tokenStack.value = [];
+    pageTokens.value = tokens;
     selected.value = [];
+    currentRowKey.value = null;
   } catch (e) {
-    if (seq === loadSeq) toast(errMsg(e), "error");
+    if (seq === loadSeq && conn === connName.value) {
+      listFailure.value = { message: errMsg(e), tokens };
+    }
   } finally {
     if (seq === loadSeq) loading.value = false;
   }
 }
+
+onUnmounted(() => { ++loadSeq; });
 
 function displayName(row: ObjectRow): string {
   return s3DisplayName(row.key, prefix.value);
@@ -194,43 +209,45 @@ function refresh() {
 }
 
 function nextPage() {
-  if (!nextToken.value) return;
-  tokenStack.value.push(currentPageToken.value);
-  void loadObjects(nextToken.value, false);
+  if (loading.value || !nextToken.value) return;
+  void loadObjects([...pageTokens.value, nextToken.value]);
 }
 
 function prevPage() {
-  const prev = tokenStack.value.pop();
-  if (prev === undefined) return;
-  void loadObjects(prev, false);
+  if (loading.value || pageTokens.value.length <= 1) return;
+  void loadObjects(pageTokens.value.slice(0, -1));
 }
 
-const canPrev = computed(() => tokenStack.value.length > 0);
+const canPrev = computed(() => pageTokens.value.length > 1);
 const canNext = computed(() => nextToken.value !== "");
 
 function onPageSizeChange(n: number) {
   pageSize.value = n;
   localStorage.setItem(S3_PAGE_KEY, String(n));
+  resetObjectPage();
   void loadObjects();
 }
 
-function enterPrefix(p: string) {
-  prefixParts.value = splitS3Prefix(p);
-  filter.value = "";
+function changePrefix(parts: string[]) {
+  prefixParts.value = parts;
+  filter.value = appliedFilter.value = "";
+  resetObjectPage();
   void loadObjects();
 }
 
-function gotoLevel(i: number) {
-  prefixParts.value = prefixParts.value.slice(0, i);
-  filter.value = "";
-  void loadObjects();
+function submitFilter() {
+  if (appliedFilter.value !== filter.value) {
+    appliedFilter.value = filter.value;
+    resetObjectPage();
+  }
+  refresh();
 }
 
 const pathSegments = computed(() => buildS3PathSegments(currentBucket.value, prefixParts.value));
 
 function onFilterInput(v: string) {
   filter.value = v;
-  if (v === "") void loadObjects();
+  if (v === "" && appliedFilter.value !== "") submitFilter();
 }
 
 const columns = computed<TableColumn<ObjectRow>[]>(() => [
@@ -243,7 +260,7 @@ const rowKey = (row: ObjectRow) => row.key;
 
 function onRowClick(row: ObjectRow) {
   if (row.prefix) {
-    enterPrefix(row.key);
+    changePrefix(splitS3Prefix(row.key));
     return;
   }
   currentRowKey.value = row.key;
@@ -491,7 +508,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
                   type="button"
                   class="breadcrumb__seg"
                   :aria-current="i === pathSegments.length - 1 ? 'page' : undefined"
-                  @click="gotoLevel(seg.level)"
+                  @click="changePrefix(prefixParts.slice(0, seg.level))"
                 >
                   <AppIcon v-if="i === 0" name="cloud" :size="14" />
                   <span>{{ seg.name }}</span>
@@ -516,7 +533,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
                 aria-label="前缀过滤"
                 clearable
                 @update:model-value="onFilterInput"
-                @enter="loadObjects()"
+                @enter="submitFilter"
               >
                 <template #prefix><AppIcon name="search" :size="14" /></template>
               </AppInput>
@@ -526,6 +543,12 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
             <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
           </div>
         </header>
+
+        <div v-if="listFailure" class="error-banner">
+          <AppIcon name="alert" :size="15" />
+          <span role="alert">第 {{ listFailure.tokens.length }} 页加载失败：{{ listFailure.message }}</span>
+          <AppButton variant="ghost" size="sm" @click="loadObjects(listFailure.tokens)">重试</AppButton>
+        </div>
 
         <AppTable
           class="grow"
@@ -555,9 +578,10 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
           </template>
           <template #empty>
             <EmptyState
+              v-if="!listFailure"
               icon="cloud"
-              :title="filter ? '没有匹配的对象' : '当前目录为空'"
-              :description="filter ? '尝试清空前缀过滤词或切换目录' : '上传文件到此路径'"
+              :title="appliedFilter ? '没有匹配的对象' : '当前目录为空'"
+              :description="appliedFilter ? '尝试清空前缀过滤词或切换目录' : '上传文件到此路径'"
             >
               <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
             </EmptyState>
@@ -573,7 +597,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
         <TablePagination
           :page-size="pageSize"
           :page-size-options="PAGE_SIZES"
-          :page="tokenStack.length + 1"
+          :page="pageTokens.length"
           :row-count="rows.length"
           :can-prev="canPrev"
           :can-next="canNext"

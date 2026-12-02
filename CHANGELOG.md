@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **S3** requests URL-encoded keys so names with XML-incompatible characters
+  do not break the first page of a directory. List requests stay within the
+  S3 page size limit.
+- **S3** keeps the current page when pagination fails and lets you retry the
+  failed request. Searches start from the first page of the new prefix, and
+  older responses cannot overwrite newer results.
+
 ## [0.2.0] - 2026-12-01
 
 ### Added
