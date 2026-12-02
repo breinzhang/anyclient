@@ -70,6 +70,9 @@ export function ListBuckets(connName: string): $CancellablePromise<$models.Bucke
 
 /**
  * ListObjects lists a page of objects plus common prefixes (folders).
+ * When S3 returns fewer entries than requested while IsTruncated is true
+ * (common with Delimiter="/" or directory placeholders), it continues fetching
+ * until the target page size is reached or the listing ends.
  */
 export function ListObjects(connName: string, bucket: string, prefix: string, token: string, pageSize: number): $CancellablePromise<$models.ListResult> {
     return $Call.ByID(1544110506, connName, bucket, prefix, token, pageSize);

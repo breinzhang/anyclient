@@ -7,6 +7,18 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **S3** continues fetching short `ListObjectsV2` pages until the requested
+  page size is reached or the listing ends, skipping 0-byte directory
+  placeholder objects so large mixed directories keep complete pages and
+  accurate pagination cursors.
+- **S3** requests URL-encoded keys only on demand when an XML syntax error
+  occurs, preventing non-ASCII folder prefixes from being dropped during
+  paginated listings on compatible endpoints.
+- **S3** reuses clients per connection configuration and guards bucket list
+  refreshes against stale concurrent responses.
+
 ## [0.2.1] - 2026-12-02
 
 ### Fixed

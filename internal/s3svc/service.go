@@ -5,10 +5,13 @@ package s3svc
 
 import (
 	"context"
+	"encoding/xml"
+	"errors"
 	"fmt"
 	"io"
 	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -73,25 +76,58 @@ type ProgressEvent struct {
 	Err     string  `json:"err,omitempty"`
 }
 
+type cachedClient struct {
+	conn       profile.AWSConn
+	client     *s3.Client
+	uploader   *manager.Uploader   //nolint:staticcheck // goal requires feature/s3/manager
+	downloader *manager.Downloader //nolint:staticcheck // goal requires feature/s3/manager
+}
+
 // Service is the Wails service for S3 operations.
 type Service struct {
-	store *profile.Store
+	store       *profile.Store
+	mu          sync.Mutex
+	clientCache map[string]cachedClient
 }
 
 // NewService wires the service to the profile store.
-func NewService(store *profile.Store) *Service { return &Service{store: store} }
+func NewService(store *profile.Store) *Service {
+	return &Service{
+		store:       store,
+		clientCache: make(map[string]cachedClient),
+	}
+}
 
 func (s *Service) clients(ctx context.Context, connName string) (*s3.Client, *manager.Uploader, *manager.Downloader, error) { //nolint:staticcheck // goal requires feature/s3/manager
 	p, err := s.store.GetS3(connName)
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	s.mu.Lock()
+	if c, ok := s.clientCache[connName]; ok && c.conn == p {
+		s.mu.Unlock()
+		return c.client, c.uploader, c.downloader, nil
+	}
+	s.mu.Unlock()
+
 	client, err := awscfg.S3Client(ctx, p)
 	if err != nil {
 		return nil, nil, nil, err
 	}
 	uploader := manager.NewUploader(client)     //nolint:staticcheck // goal requires feature/s3/manager
 	downloader := manager.NewDownloader(client) //nolint:staticcheck // goal requires feature/s3/manager
+
+	s.mu.Lock()
+	if s.clientCache == nil {
+		s.clientCache = make(map[string]cachedClient)
+	}
+	s.clientCache[connName] = cachedClient{
+		conn:       p,
+		client:     client,
+		uploader:   uploader,
+		downloader: downloader,
+	}
+	s.mu.Unlock()
 	return client, uploader, downloader, nil
 }
 
@@ -206,7 +242,12 @@ func (s *Service) DeleteBucket(connName, name string) error {
 	return err
 }
 
+const maxListPageRounds = 20
+
 // ListObjects lists a page of objects plus common prefixes (folders).
+// When S3 returns fewer entries than requested while IsTruncated is true
+// (common with Delimiter="/" or directory placeholders), it continues fetching
+// until the target page size is reached or the listing ends.
 func (s *Service) ListObjects(connName, bucket, prefix, token string, pageSize int32) (ListResult, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -214,53 +255,104 @@ func (s *Service) ListObjects(connName, bucket, prefix, token string, pageSize i
 	if err != nil {
 		return ListResult{}, err
 	}
-	input := &s3.ListObjectsV2Input{
-		Bucket:       &bucket,
-		Prefix:       strPtrIfSet(prefix),
-		Delimiter:    strPtr("/"),
-		EncodingType: s3types.EncodingTypeUrl, // Allow keys containing characters that XML cannot represent.
-	}
-	if token != "" {
-		input.ContinuationToken = &token
-	}
+	target := int32(1000)
 	if pageSize > 0 {
-		maxKeys := min(pageSize, 1000)
-		input.MaxKeys = &maxKeys
+		target = min(pageSize, 1000)
 	}
-	out, err := client.ListObjectsV2(ctx, input)
-	if err != nil {
-		return ListResult{}, err
-	}
-	nextToken := deref(out.NextContinuationToken)
-	if out.IsTruncated != nil && *out.IsTruncated && nextToken == "" {
-		return ListResult{}, fmt.Errorf("S3 response is truncated but has no continuation token")
-	}
-	if nextToken != "" && nextToken == token {
-		return ListResult{}, fmt.Errorf("S3 returned the same continuation token")
-	}
-	res := ListResult{Objects: []ObjectInfo{}, NextToken: nextToken}
-	for _, o := range out.Contents {
-		key, err := decodeListKey(o.Key, out.EncodingType)
+
+	res := ListResult{Objects: []ObjectInfo{}}
+	seenPrefixes := make(map[string]struct{})
+	curToken := token
+	isDirPrefix := strings.HasSuffix(prefix, "/")
+	useURLEncoding := false
+
+	for round := 0; round < maxListPageRounds; round++ {
+		remaining := target - int32(len(res.Objects)+len(res.Prefixes))
+		if remaining <= 0 {
+			break
+		}
+		if round > 0 && ctx.Err() != nil {
+			break
+		}
+		input := &s3.ListObjectsV2Input{
+			Bucket:    &bucket,
+			Prefix:    strPtrIfSet(prefix),
+			Delimiter: strPtr("/"),
+			MaxKeys:   &remaining,
+		}
+		if useURLEncoding {
+			input.EncodingType = s3types.EncodingTypeUrl // Allow keys containing characters that XML cannot represent.
+		}
+		if curToken != "" {
+			input.ContinuationToken = &curToken
+		}
+		out, err := client.ListObjectsV2(ctx, input)
+		if err != nil && !useURLEncoding && isXMLSyntaxError(err) {
+			useURLEncoding = true
+			input.EncodingType = s3types.EncodingTypeUrl
+			out, err = client.ListObjectsV2(ctx, input)
+		}
 		if err != nil {
+			if round > 0 && (len(res.Objects) > 0 || len(res.Prefixes) > 0) && ctx.Err() != nil {
+				break
+			}
 			return ListResult{}, err
 		}
-		info := ObjectInfo{Key: key, ETag: deref(o.ETag)}
-		if o.Size != nil {
-			info.Size = *o.Size
+
+		isTruncated := out.IsTruncated != nil && *out.IsTruncated
+		nextToken := deref(out.NextContinuationToken)
+		if isTruncated && nextToken == "" {
+			return ListResult{}, fmt.Errorf("S3 response is truncated but has no continuation token")
 		}
-		if o.LastModified != nil {
-			info.LastModified = o.LastModified.UnixMilli()
+		if nextToken != "" && nextToken == curToken {
+			return ListResult{}, fmt.Errorf("S3 returned the same continuation token")
 		}
-		res.Objects = append(res.Objects, info)
+
+		for _, o := range out.Contents {
+			key, err := decodeListKey(o.Key, out.EncodingType)
+			if err != nil {
+				return ListResult{}, err
+			}
+			var size int64
+			if o.Size != nil {
+				size = *o.Size
+			}
+			// Skip zero-byte folder placeholder objects matching the active directory prefix.
+			if isDirPrefix && key == prefix && size == 0 {
+				continue
+			}
+			info := ObjectInfo{Key: key, Size: size, ETag: deref(o.ETag)}
+			if o.LastModified != nil {
+				info.LastModified = o.LastModified.UnixMilli()
+			}
+			res.Objects = append(res.Objects, info)
+		}
+		for _, p := range out.CommonPrefixes {
+			pfx, err := decodeListKey(p.Prefix, out.EncodingType)
+			if err != nil {
+				return ListResult{}, err
+			}
+			if _, ok := seenPrefixes[pfx]; ok {
+				continue
+			}
+			seenPrefixes[pfx] = struct{}{}
+			res.Prefixes = append(res.Prefixes, pfx)
+		}
+
+		if !isTruncated {
+			curToken = ""
+			break
+		}
+		curToken = nextToken
 	}
-	for _, p := range out.CommonPrefixes {
-		prefix, err := decodeListKey(p.Prefix, out.EncodingType)
-		if err != nil {
-			return ListResult{}, err
-		}
-		res.Prefixes = append(res.Prefixes, prefix)
-	}
+
+	res.NextToken = curToken
 	return res, nil
+}
+
+func isXMLSyntaxError(err error) bool {
+	var xmlErr *xml.SyntaxError
+	return errors.As(err, &xmlErr)
 }
 
 func decodeListKey(value *string, encoding s3types.EncodingType) (string, error) {

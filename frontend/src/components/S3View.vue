@@ -34,23 +34,26 @@ const connName = computed(() => activeS3Conn.value?.name ?? "");
 const buckets = ref<BucketInfo[]>([]);
 const currentBucket = ref("");
 const loadingBuckets = ref(false);
+let bucketLoadSeq = 0;
 
 async function loadBuckets() {
-  if (!connName.value) {
+  const conn = connName.value;
+  const seq = ++bucketLoadSeq;
+  if (!conn) {
     buckets.value = [];
+    loadingBuckets.value = false;
     return;
   }
-  const conn = connName.value;
   loadingBuckets.value = true;
   try {
     const list = (await S3.ListBuckets(conn)) ?? [];
-    if (conn !== connName.value) return;
+    if (seq !== bucketLoadSeq) return;
     buckets.value = list;
     if (currentBucket.value && !list.some((b) => b.name === currentBucket.value)) selectBucket("");
   } catch (e) {
-    toast(errMsg(e), "error");
+    if (seq === bucketLoadSeq) toast(errMsg(e), "error");
   } finally {
-    loadingBuckets.value = false;
+    if (seq === bucketLoadSeq) loadingBuckets.value = false;
   }
 }
 
@@ -198,7 +201,10 @@ async function loadObjects(tokens = [""]) {
   }
 }
 
-onUnmounted(() => { ++loadSeq; });
+onUnmounted(() => {
+  ++loadSeq;
+  ++bucketLoadSeq;
+});
 
 function displayName(row: ObjectRow): string {
   return s3DisplayName(row.key, prefix.value);
