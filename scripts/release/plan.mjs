@@ -4,7 +4,7 @@
 // runner time on a release that could not be published anyway.
 //
 // Inputs (GitHub Actions sets them automatically):
-//   GITHUB_REF_TYPE / GITHUB_REF_NAME    a pushed v* tag always publishes
+//   GITHUB_EVENT_NAME / GITHUB_REF_TYPE / GITHUB_REF_NAME    a pushed v* tag always publishes
 //   PUBLISH                               the checkbox of a manual run
 //   NPM_SCOPE                             repository variable
 //
@@ -29,9 +29,9 @@ function checkConfiguration() {
 }
 
 function main() {
-  const tagPushed = process.env.GITHUB_REF_TYPE === "tags";
-  const version = checkVersion(tagPushed ? process.env.GITHUB_REF_NAME.replace(/^v/, "") : undefined);
-  const publish = tagPushed || process.env.PUBLISH === "true";
+  const isTag = process.env.GITHUB_REF_TYPE === "tag";
+  const version = checkVersion(isTag ? process.env.GITHUB_REF_NAME.replace(/^v/, "") : undefined);
+  const publish = (isTag && process.env.GITHUB_EVENT_NAME === "push") || process.env.PUBLISH === "true";
   if (publish) checkConfiguration();
 
   if (process.env.GITHUB_OUTPUT) {

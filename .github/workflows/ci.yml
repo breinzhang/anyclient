@@ -83,3 +83,11 @@ jobs:
         run: node scripts/release/plan.mjs
         env:
           GITHUB_OUTPUT: /tmp/plan-output
+      - name: Release plan publishes pushed tags
+        run: |
+          output=$(mktemp)
+          trap 'rm -f "$output"' EXIT
+          GITHUB_EVENT_NAME=push GITHUB_REF_TYPE=tag GITHUB_OUTPUT="$output" \
+            GITHUB_REF_NAME="v$(node scripts/release/version.mjs --check)" NPM_SCOPE=@brein \
+            node scripts/release/plan.mjs
+          grep -Fx 'publish=true' "$output"
