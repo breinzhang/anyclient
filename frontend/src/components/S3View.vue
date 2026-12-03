@@ -18,7 +18,7 @@ import { useSplitWidth } from "../lib/useSplitWidth";
 import { toast, confirm } from "../lib/feedback";
 import { humanSize, humanTime } from "../lib/format";
 import { activeS3Conn, errMsg, openConnModal, sidebarOpen } from "../lib/state";
-import { buildS3PathSegments, s3DisplayName, splitS3Prefix } from "../lib/s3path";
+import { buildS3PathSegments, normalizeS3FolderName, s3DisplayName, splitS3Prefix } from "../lib/s3path";
 import { onS3Progress } from "../lib/events";
 import * as S3 from "../../bindings/github.com/brein/awstool/internal/s3svc/service";
 import type {
@@ -275,15 +275,59 @@ function onRowClick(row: ObjectRow) {
 const selectedCount = computed(() => selected.value.length);
 
 // ------------------------------------------------------------- progress
-const progress = reactive({ active: false, phase: "upload", key: "", percent: 0 });
+const progress = reactive({ active: false, phase: "upload", key: "", detail: "", percent: 0 });
 const offProgress = onS3Progress((p: ProgressEvent) => {
   progress.phase = p.phase;
   progress.key = p.key;
   progress.percent = p.percent;
+  progress.detail =
+    p.totalFiles && p.totalFiles > 0
+      ? `${p.completedFiles ?? 0} / ${p.totalFiles} 个文件 · ${humanSize(p.loaded)} / ${humanSize(p.total)}`
+      : "";
   progress.active = !p.done;
   if (p.done && p.phase === "upload" && p.bucket === currentBucket.value) refresh();
 });
 onUnmounted(offProgress);
+
+// ------------------------------------------------------------- create folder
+const folderOpen = ref(false);
+const creatingFolder = ref(false);
+const folderName = ref("");
+const folderError = ref("");
+const folderInputRef = ref<InstanceType<typeof AppInput> | null>(null);
+
+const folderPreviewPath = computed(() => {
+  const { normalized } = normalizeS3FolderName(folderName.value);
+  return `s3://${currentBucket.value}/${prefix.value}${normalized || "new-folder"}/`;
+});
+
+function openCreateFolder() {
+  folderError.value = "";
+  folderName.value = "";
+  folderOpen.value = true;
+}
+
+async function submitCreateFolder() {
+  folderError.value = "";
+  const { normalized, error } = normalizeS3FolderName(folderName.value);
+  if (error) {
+    folderError.value = error;
+    folderInputRef.value?.focus();
+    return;
+  }
+  creatingFolder.value = true;
+  try {
+    const createdKey = await S3.CreateFolder(connName.value, currentBucket.value, prefix.value, normalized);
+    toast(`已创建文件夹 ${s3DisplayName(createdKey, prefix.value)}`);
+    folderOpen.value = false;
+    refresh();
+  } catch (e) {
+    folderError.value = errMsg(e);
+    folderInputRef.value?.focus();
+  } finally {
+    creatingFolder.value = false;
+  }
+}
 
 // ------------------------------------------------------------- upload / download
 async function uploadFiles() {
@@ -295,12 +339,20 @@ async function uploadFiles() {
     return;
   }
   if (!files || files.length === 0) return;
-  Object.assign(progress, { active: true, phase: "upload", key: files[0].split(/[\\/]/).pop() ?? files[0], percent: 0 });
+  Object.assign(progress, {
+    active: true,
+    phase: "upload",
+    key: files[0].split(/[\\/]/).pop() ?? files[0],
+    detail: files.length > 1 ? `0 / ${files.length} 个文件` : "",
+    percent: 0,
+  });
   let ok = 0;
   try {
-    for (const f of files) {
+    for (let i = 0; i < files.length; i++) {
+      const f = files[i];
       const name = f.split(/[\\/]/).pop() ?? f;
       progress.key = name;
+      if (files.length > 1) progress.detail = `${i} / ${files.length} 个文件`;
       try {
         await S3.PutObject(connName.value, currentBucket.value, prefix.value + name, f);
         ok++;
@@ -313,6 +365,43 @@ async function uploadFiles() {
     progress.active = false;
   }
   refresh();
+}
+
+async function uploadDirectory() {
+  let dirPath: string;
+  try {
+    dirPath = await S3.PickUploadDirectory();
+  } catch (e) {
+    toast(errMsg(e), "error");
+    return;
+  }
+  if (!dirPath) return;
+  const folderLabel = dirPath.split(/[\\/]/).filter(Boolean).pop() ?? dirPath;
+  Object.assign(progress, {
+    active: true,
+    phase: "upload",
+    key: `${folderLabel}/`,
+    detail: "正在扫描目录…",
+    percent: 0,
+  });
+  try {
+    const res = await S3.UploadDirectory(connName.value, currentBucket.value, prefix.value, dirPath);
+    if (res.errors?.length) {
+      toast(
+        `已上传 ${res.uploaded} / ${res.totalFiles} 个文件，${res.errors.length} 项失败：${res.errors[0].key} (${res.errors[0].err})`,
+        "error"
+      );
+    } else if (res.totalFiles === 0) {
+      toast(`已创建空文件夹 ${s3DisplayName(res.rootPrefix, prefix.value)}`);
+    } else {
+      toast(`已上传文件夹 ${s3DisplayName(res.rootPrefix, prefix.value)}（${res.uploaded} 个文件）`);
+    }
+    refresh();
+  } catch (e) {
+    toast(errMsg(e), "error");
+  } finally {
+    progress.active = false;
+  }
 }
 
 async function downloadOne(row: ObjectRow) {
@@ -409,18 +498,12 @@ async function copyTo(bucket: string, key: string) {
 }
 
 // ------------------------------------------------------------- menus
-const { open: bucketMenuOpen, anchor: bucketMenuAnchor, toggle: toggleBucketMenu } = useAnchoredMenu();
 const { open: listMenuOpen, anchor: listMenuAnchor, toggle: toggleListMenu } = useAnchoredMenu();
 const listMenuBucket = ref("");
 const { open: rowMenuOpen, anchor: rowMenuAnchor, toggle: toggleRowMenu } = useAnchoredMenu();
 const menuRow = ref<ObjectRow | null>(null);
 
 const otherBuckets = computed(() => buckets.value.filter((b) => b.name !== currentBucket.value).map((b) => b.name));
-
-const bucketMenuItems = computed<MenuItem[]>(() => [
-  { label: "刷新列表", icon: "refresh", onSelect: refresh },
-  { label: "删除 Bucket…", icon: "trash", danger: true, separator: true, onSelect: () => void deleteBucket(currentBucket.value) },
-]);
 
 const listMenuItems = computed<MenuItem[]>(() => [
   { label: "删除 Bucket…", icon: "trash", danger: true, onSelect: () => void deleteBucket(listMenuBucket.value) },
@@ -545,8 +628,9 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
               </AppInput>
             </search>
             <AppIconButton icon="refresh" label="刷新目录" size="sm" :loading="loading" @click="refresh" />
-            <AppIconButton icon="more" label="Bucket 更多操作" size="sm" @click="toggleBucketMenu($event)" />
-            <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
+            <AppButton variant="secondary" size="sm" icon="folderPlus" :disabled="progress.active" @click="openCreateFolder">新建文件夹</AppButton>
+            <AppButton variant="secondary" size="sm" icon="folderUpload" :disabled="progress.active" @click="uploadDirectory">上传文件夹</AppButton>
+            <AppButton variant="primary" size="sm" icon="upload" :disabled="progress.active" @click="uploadFiles">上传文件</AppButton>
           </div>
         </header>
 
@@ -587,10 +671,8 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
               v-if="!listFailure"
               icon="cloud"
               :title="appliedFilter ? '没有匹配的对象' : '当前目录为空'"
-              :description="appliedFilter ? '尝试清空前缀过滤词或切换目录' : '上传文件到此路径'"
-            >
-              <AppButton variant="primary" size="sm" icon="upload" @click="uploadFiles">上传文件</AppButton>
-            </EmptyState>
+              :description="appliedFilter ? '尝试清空前缀过滤词或切换目录' : '可使用上方按钮上传文件、上传文件夹或新建文件夹'"
+            />
           </template>
           <template #actions="{ row }">
             <template v-if="!row.prefix">
@@ -621,7 +703,6 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
   </div>
 
   <!-- menus -->
-  <AppMenu v-model:open="bucketMenuOpen" :anchor="bucketMenuAnchor" :items="bucketMenuItems" placement="bottom-end" />
   <AppMenu v-model:open="listMenuOpen" :anchor="listMenuAnchor" :items="listMenuItems" />
   <AppMenu v-model:open="rowMenuOpen" :anchor="rowMenuAnchor" :items="rowMenuItems" placement="bottom-end" />
 
@@ -642,6 +723,38 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
     <template #footer>
       <AppButton :disabled="creating" @click="createOpen = false">取消</AppButton>
       <AppButton type="submit" form="s3-create-bucket-form" variant="primary" :loading="creating">创建</AppButton>
+    </template>
+  </AppModal>
+
+  <!-- create folder -->
+  <AppModal v-model:open="folderOpen" title="新建文件夹" :width="480" :close-on-overlay="!creatingFolder" :close-on-esc="!creatingFolder">
+    <form id="s3-create-folder-form" class="cb" novalidate @submit.prevent="submitCreateFolder">
+      <div class="folder-preview">
+        <span class="folder-preview__label">目标路径</span>
+        <span class="folder-preview__path mono" :title="folderPreviewPath">{{ folderPreviewPath }}</span>
+      </div>
+      <div v-if="folderError" id="s3-folder-error" class="error-banner" role="alert">
+        <AppIcon name="alert" :size="15" />
+        <span>{{ folderError }}</span>
+      </div>
+      <AppField label="文件夹名称" required hint="支持多级路径，如 logs/2026">
+        <AppInput
+          ref="folderInputRef"
+          v-model="folderName"
+          placeholder="new-folder"
+          mono
+          :disabled="creatingFolder"
+          :aria-invalid="folderError ? 'true' : 'false'"
+          :aria-describedby="folderError ? 's3-folder-error' : undefined"
+          required
+          autofocus
+          @update:model-value="folderError = ''"
+        />
+      </AppField>
+    </form>
+    <template #footer>
+      <AppButton :disabled="creatingFolder" @click="folderOpen = false">取消</AppButton>
+      <AppButton type="submit" form="s3-create-folder-form" variant="primary" :loading="creatingFolder">创建</AppButton>
     </template>
   </AppModal>
 
@@ -671,6 +784,7 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
   <TransferBar
     v-if="progress.active"
     :label="`${progress.phase === 'upload' ? '上传' : '下载'} ${progress.key}`"
+    :detail="progress.detail"
     :value="progress.percent"
   />
 </template>
@@ -737,6 +851,12 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
   display: flex;
 }
 
+.detail-head__actions {
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  max-width: 100%;
+}
+
 .s3-filter {
   width: 210px;
   flex: none;
@@ -780,5 +900,28 @@ const bucketOptions = computed(() => buckets.value.map((b) => ({ label: b.name, 
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.folder-preview {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s1);
+  padding: var(--s2) var(--s3);
+  background: var(--bg-subtle);
+  border-block-end: 1px solid var(--border-subtle);
+  border-radius: var(--r-sm);
+}
+
+.folder-preview__label {
+  font-size: var(--fs-xs);
+  font-weight: 500;
+  color: var(--text-3);
+}
+
+.folder-preview__path {
+  font-size: var(--fs-xs);
+  color: var(--text);
+  overflow-wrap: anywhere;
+  line-height: 1.45;
 }
 </style>

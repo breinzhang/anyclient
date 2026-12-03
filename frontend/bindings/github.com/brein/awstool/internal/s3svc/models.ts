@@ -76,6 +76,20 @@ export interface ProgressEvent {
     "loaded": number;
     "total": number;
     "percent": number;
+    "completedFiles"?: number;
+    "totalFiles"?: number;
     "done": boolean;
     "err"?: string;
+}
+
+/**
+ * UploadDirResult reports an UploadDirectory call.
+ */
+export interface UploadDirResult {
+    "rootPrefix": string;
+    "totalFiles": number;
+    "uploaded": number;
+    "folders": number;
+    "totalBytes": number;
+    "errors"?: FailedKey[] | null;
 }

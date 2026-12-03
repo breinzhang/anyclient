@@ -34,6 +34,13 @@ export function CreateBucket(connName: string, name: string, versioning: boolean
 }
 
 /**
+ * CreateFolder creates a zero-byte folder placeholder object under prefix.
+ */
+export function CreateFolder(connName: string, bucket: string, prefix: string, name: string): $CancellablePromise<string> {
+    return $Call.ByID(1519116838, connName, bucket, prefix, name);
+}
+
+/**
  * DeleteBucket deletes a bucket (fails when non-empty).
  */
 export function DeleteBucket(connName: string, name: string): $CancellablePromise<void> {
@@ -86,6 +93,13 @@ export function PickSavePath(defaultName: string): $CancellablePromise<string> {
 }
 
 /**
+ * PickUploadDirectory opens a native directory open dialog; returns "" when cancelled.
+ */
+export function PickUploadDirectory(): $CancellablePromise<string> {
+    return $Call.ByID(118749197);
+}
+
+/**
  * PickUploadFiles opens a native multi-file open dialog; returns nil when cancelled.
  */
 export function PickUploadFiles(): $CancellablePromise<string[] | null> {
@@ -106,4 +120,12 @@ export function PutObject(connName: string, bucket: string, key: string, filePat
  */
 export function TestConn(c: profile$0.AWSConn): $CancellablePromise<$models.ConnTestResult> {
     return $Call.ByID(3650490560, c);
+}
+
+/**
+ * UploadDirectory recursively uploads a local directory under prefix, preserving
+ * nested paths and creating placeholder objects for empty leaf directories.
+ */
+export function UploadDirectory(connName: string, bucket: string, prefix: string, dirPath: string): $CancellablePromise<$models.UploadDirResult> {
+    return $Call.ByID(1554468462, connName, bucket, prefix, dirPath);
 }

@@ -27,6 +27,15 @@ export function DeleteKeys(connName: string, keys: string[] | null): $Cancellabl
 }
 
 /**
+ * ExecCommand parses and runs an arbitrary Redis command on the selected connection.
+ * Redis server errors (such as WRONGTYPE or unknown command) are returned inside
+ * CommandResult with IsError=true rather than as a Go error so the console displays them inline.
+ */
+export function ExecCommand(connName: string, command: string): $CancellablePromise<$models.CommandResult> {
+    return $Call.ByID(3792880329, connName, command);
+}
+
+/**
  * GetKey loads one key's value according to its type.
  */
 export function GetKey(connName: string, key: string): $CancellablePromise<$models.KeyValue> {

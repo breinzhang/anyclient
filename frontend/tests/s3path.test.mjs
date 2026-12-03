@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { buildS3PathSegments, s3DisplayName, splitS3Prefix } from "../src/lib/s3path.ts";
+import { buildS3PathSegments, normalizeS3FolderName, s3DisplayName, splitS3Prefix } from "../src/lib/s3path.ts";
 
 test("empty prefix produces empty parts and root breadcrumb", () => {
   assert.deepEqual(splitS3Prefix(""), []);
@@ -73,5 +73,17 @@ test("special characters, leading slashes, and consecutive slashes round-trip cl
       segs.slice(1).map((s) => s.name),
       c.names
     );
+  }
+});
+
+test("normalizeS3FolderName handles valid single, nested, and invalid folder inputs", () => {
+  assert.deepEqual(normalizeS3FolderName("  logs  "), { normalized: "logs", error: "" });
+  assert.deepEqual(normalizeS3FolderName("/2026/12/"), { normalized: "2026/12", error: "" });
+  assert.deepEqual(normalizeS3FolderName("\\win\\sub\\"), { normalized: "win/sub", error: "" });
+
+  for (const bad of ["", "   ", "///", "a//b", ".", "..", "a/../b", "a/./b"]) {
+    const res = normalizeS3FolderName(bad);
+    assert.equal(res.normalized, "");
+    assert.notEqual(res.error, "");
   }
 });

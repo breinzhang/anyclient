@@ -41,3 +41,20 @@ export function s3DisplayName(key: string, currentPrefix: string): string {
   }
   return key;
 }
+
+/**
+ * Normalizes and validates an S3 folder name (supports nested segments like "logs/2026").
+ */
+export function normalizeS3FolderName(input: string): { normalized: string; error: string } {
+  const clean = input.trim().replaceAll("\\", "/").replace(/^\/+|\/+$/g, "");
+  if (!clean) {
+    return { normalized: "", error: "请填写文件夹名称" };
+  }
+  const parts = clean.split("/");
+  for (const seg of parts) {
+    if (!seg || seg === "." || seg === "..") {
+      return { normalized: "", error: "文件夹名称包含无效路径段" };
+    }
+  }
+  return { normalized: parts.join("/"), error: "" };
+}

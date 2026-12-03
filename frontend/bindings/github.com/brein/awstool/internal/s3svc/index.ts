@@ -13,5 +13,6 @@ export type {
     FailedKey,
     ListResult,
     ObjectInfo,
-    ProgressEvent
+    ProgressEvent,
+    UploadDirResult
 } from "./models.js";

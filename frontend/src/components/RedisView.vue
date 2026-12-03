@@ -6,6 +6,7 @@ import AppInput from "./ui/AppInput.vue";
 import AppNumberInput from "./ui/AppNumberInput.vue";
 import AppCheckbox from "./ui/AppCheckbox.vue";
 import AppSelect, { type SelectOption } from "./ui/AppSelect.vue";
+import AppSegmented from "./ui/AppSegmented.vue";
 import AppModal from "./ui/AppModal.vue";
 import AppField from "./ui/AppField.vue";
 import AppMenu from "./ui/AppMenu.vue";
@@ -13,6 +14,7 @@ import AppIcon from "./ui/AppIcon.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import HashEditor from "./HashEditor.vue";
 import ZSetEditor from "./ZSetEditor.vue";
+import RedisConsole from "./RedisConsole.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
 import { useSplitWidth } from "../lib/useSplitWidth";
 import { copyText } from "../lib/clipboard";
@@ -127,6 +129,20 @@ function loadMore() {
 async function rescan() {
   await scanKeys(true);
   await loadInfo();
+}
+
+const detailMode = ref<"browser" | "console">("browser");
+const consoleRef = ref<InstanceType<typeof RedisConsole> | null>(null);
+const consoleEntryCount = ref(0);
+const DETAIL_MODES = [
+  { label: "键值浏览", value: "browser" },
+  { label: "命令控制台", value: "console" },
+] as const;
+
+function onConsoleMutated() {
+  void scanKeys(true);
+  void loadInfo();
+  if (selectedKey.value) void loadKv();
 }
 
 // ------------------------------------------------------------- key detail
@@ -309,6 +325,7 @@ function revertChanges() {
 }
 
 async function openKey(name: string) {
+  detailMode.value = "browser";
   if (name === selectedKey.value) return;
   selectedKey.value = name;
   await loadKv();
@@ -623,7 +640,14 @@ function tickTtlCountdown() {
 }
 
 function onShortcutSave(e: KeyboardEvent) {
-  if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "s" && dirty.value && !savingValue.value && !newOpen.value) {
+  if (
+    detailMode.value === "browser" &&
+    (e.metaKey || e.ctrlKey) &&
+    e.key.toLowerCase() === "s" &&
+    dirty.value &&
+    !savingValue.value &&
+    !newOpen.value
+  ) {
     e.preventDefault();
     void saveValue();
   }
@@ -760,7 +784,24 @@ onUnmounted(() => {
     />
 
     <main class="view__detail">
-      <template v-if="kv">
+      <div class="redis-mode-bar">
+        <AppSegmented v-model="detailMode" :options="DETAIL_MODES" label="工作区模式" />
+        <div v-if="detailMode === 'console'" class="redis-mode-bar__right">
+          <span v-if="summary" class="redis-mode-bar__meta mono">{{ summary }}</span>
+          <AppButton
+            v-if="consoleEntryCount > 0"
+            variant="ghost"
+            size="sm"
+            icon="eraser"
+            @click="consoleRef?.clearFeed()"
+          >
+            清空输出
+          </AppButton>
+        </div>
+      </div>
+
+      <div v-show="detailMode === 'browser'" class="redis-pane">
+        <template v-if="kv">
         <header class="detail-head">
           <div class="detail-head__title-wrap">
             <span class="badge badge--mono" :class="typeBadgeClass(kv.type)">{{ kv.type }}</span>
@@ -872,11 +913,26 @@ onUnmounted(() => {
             <EmptyState v-else icon="bolt" title="该类型暂不支持在线编辑" />
           </div>
         </section>
-      </template>
+        </template>
 
-      <div v-else class="detail-empty">
-        <EmptyState icon="bolt" title="未选择 Key" description="从左侧列表选择一个 Redis Key 以查看或编辑其内容" />
+        <div v-else class="detail-empty">
+          <EmptyState icon="bolt" title="未选择 Key" description="从左侧列表选择一个 Redis Key 以查看或编辑其内容">
+            <AppButton variant="secondary" size="sm" icon="terminal" @click="detailMode = 'console'">
+              打开命令控制台
+            </AppButton>
+          </EmptyState>
+        </div>
       </div>
+
+      <RedisConsole
+        v-show="detailMode === 'console'"
+        ref="consoleRef"
+        :conn-name="connName"
+        :endpoint-label="summary"
+        :visible="detailMode === 'console'"
+        @mutated="onConsoleMutated"
+        @update:count="consoleEntryCount = $event"
+      />
     </main>
   </div>
 
@@ -951,6 +1007,42 @@ onUnmounted(() => {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.redis-mode-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: var(--s2);
+  flex: none;
+  padding-bottom: var(--s3);
+  margin-bottom: var(--s3);
+  border-block-end: 1px solid var(--border-subtle);
+}
+
+.redis-mode-bar__right {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s2);
+  min-width: 0;
+  margin-inline-start: auto;
+}
+
+.redis-mode-bar__meta {
+  font-size: var(--fs-xs);
+  color: var(--text-3);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.redis-pane {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
 }
 
 .redis-batch-bar {

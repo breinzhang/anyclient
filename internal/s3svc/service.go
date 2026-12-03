@@ -4,13 +4,16 @@
 package s3svc
 
 import (
+	"bytes"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -66,14 +69,26 @@ type BatchDeleteResult struct {
 
 // ProgressEvent is emitted during uploads and downloads on "s3:progress".
 type ProgressEvent struct {
-	Phase   string  `json:"phase"` // upload | download
-	Bucket  string  `json:"bucket"`
-	Key     string  `json:"key"`
-	Loaded  int64   `json:"loaded"`
-	Total   int64   `json:"total"`
-	Percent float64 `json:"percent"`
-	Done    bool    `json:"done"`
-	Err     string  `json:"err,omitempty"`
+	Phase          string  `json:"phase"` // upload | download
+	Bucket         string  `json:"bucket"`
+	Key            string  `json:"key"`
+	Loaded         int64   `json:"loaded"`
+	Total          int64   `json:"total"`
+	Percent        float64 `json:"percent"`
+	CompletedFiles int     `json:"completedFiles,omitempty"`
+	TotalFiles     int     `json:"totalFiles,omitempty"`
+	Done           bool    `json:"done"`
+	Err            string  `json:"err,omitempty"`
+}
+
+// UploadDirResult reports an UploadDirectory call.
+type UploadDirResult struct {
+	RootPrefix string      `json:"rootPrefix"`
+	TotalFiles int         `json:"totalFiles"`
+	Uploaded   int         `json:"uploaded"`
+	Folders    int         `json:"folders"`
+	TotalBytes int64       `json:"totalBytes"`
+	Errors     []FailedKey `json:"errors,omitempty"`
 }
 
 type cachedClient struct {
@@ -411,6 +426,258 @@ func emitProgress(phase, bucket, key string, loaded, total int64, done bool, err
 	})
 }
 
+// CreateFolder creates a zero-byte folder placeholder object under prefix.
+func (s *Service) CreateFolder(connName, bucket, prefix, name string) (string, error) {
+	fullKey, err := normalizeFolderKey(prefix, name)
+	if err != nil {
+		return "", err
+	}
+	ctx := context.Background()
+	client, _, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return "", err
+	}
+	_, err = client.PutObject(ctx, &s3.PutObjectInput{
+		Bucket: &bucket,
+		Key:    &fullKey,
+		Body:   bytes.NewReader(nil),
+	})
+	if err != nil {
+		return "", err
+	}
+	return fullKey, nil
+}
+
+func normalizeFolderKey(prefix, name string) (string, error) {
+	clean := strings.TrimSpace(name)
+	clean = strings.ReplaceAll(clean, "\\", "/")
+	clean = strings.Trim(clean, "/")
+	if clean == "" {
+		return "", fmt.Errorf("文件夹名称不能为空")
+	}
+	parts := strings.Split(clean, "/")
+	for _, seg := range parts {
+		if seg == "" || seg == "." || seg == ".." {
+			return "", fmt.Errorf("文件夹名称包含无效路径段 %q", seg)
+		}
+	}
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+	return prefix + strings.Join(parts, "/") + "/", nil
+}
+
+type dirProgressTracker struct {
+	bucket         string
+	totalBytes     int64
+	totalFiles     int
+	completedBytes int64
+	completedFiles int
+	lastEmit       time.Time
+	lastPct        float64
+}
+
+func (t *dirProgressTracker) emitCurrent(key string, fileLoaded int64, done bool, errMsg string) {
+	loaded := t.completedBytes + fileLoaded
+	var pct float64
+	if t.totalBytes > 0 {
+		pct = float64(loaded) / float64(t.totalBytes) * 100
+		if pct > 100 {
+			pct = 100
+		}
+	} else if done && errMsg == "" {
+		pct = 100
+	}
+	emit(ProgressEvent{
+		Phase:          "upload",
+		Bucket:         t.bucket,
+		Key:            key,
+		Loaded:         loaded,
+		Total:          t.totalBytes,
+		Percent:        pct,
+		CompletedFiles: t.completedFiles,
+		TotalFiles:     t.totalFiles,
+		Done:           done,
+		Err:            errMsg,
+	})
+}
+
+type dirFileProgressReader struct {
+	r          io.Reader
+	tracker    *dirProgressTracker
+	key        string
+	fileLoaded int64
+}
+
+func (p *dirFileProgressReader) Read(b []byte) (int, error) {
+	n, err := p.r.Read(b)
+	if n > 0 {
+		p.fileLoaded += int64(n)
+		loaded := p.tracker.completedBytes + p.fileLoaded
+		pct := 0.0
+		if p.tracker.totalBytes > 0 {
+			pct = float64(loaded) / float64(p.tracker.totalBytes) * 100
+		}
+		if pct-p.tracker.lastPct >= 1 || time.Since(p.tracker.lastEmit) > 100*time.Millisecond {
+			p.tracker.lastEmit = time.Now()
+			p.tracker.lastPct = pct
+			p.tracker.emitCurrent(p.key, p.fileLoaded, false, "")
+		}
+	}
+	return n, err
+}
+
+// UploadDirectory recursively uploads a local directory under prefix, preserving
+// nested paths and creating placeholder objects for empty leaf directories.
+func (s *Service) UploadDirectory(connName, bucket, prefix, dirPath string) (UploadDirResult, error) {
+	st, err := os.Stat(dirPath)
+	if err != nil {
+		return UploadDirResult{}, err
+	}
+	if !st.IsDir() {
+		return UploadDirResult{}, fmt.Errorf("所选路径不是文件夹: %s", dirPath)
+	}
+	cleanDir := filepath.Clean(dirPath)
+	rootName := filepath.Base(cleanDir)
+	if rootName == "" || rootName == "." || rootName == ".." || rootName == string(filepath.Separator) {
+		return UploadDirResult{}, fmt.Errorf("无效的文件夹名称: %q", dirPath)
+	}
+	if prefix != "" && !strings.HasSuffix(prefix, "/") {
+		prefix += "/"
+	}
+	basePrefix := prefix + rootName + "/"
+
+	type pendingFile struct {
+		path string
+		key  string
+		size int64
+	}
+	var files []pendingFile
+	var dirs []string
+	dirHasChild := make(map[string]bool)
+	var totalBytes int64
+
+	walkErr := filepath.WalkDir(cleanDir, func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if p != cleanDir {
+			dirHasChild[filepath.Dir(p)] = true
+		}
+		if d.IsDir() {
+			dirs = append(dirs, p)
+			return nil
+		}
+		if !d.Type().IsRegular() {
+			return nil
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(cleanDir, p)
+		if err != nil {
+			return err
+		}
+		key := basePrefix + filepath.ToSlash(rel)
+		size := info.Size()
+		files = append(files, pendingFile{path: p, key: key, size: size})
+		totalBytes += size
+		return nil
+	})
+	if walkErr != nil {
+		return UploadDirResult{}, walkErr
+	}
+
+	var emptyDirs []string
+	for _, d := range dirs {
+		if dirHasChild[d] {
+			continue
+		}
+		if d == cleanDir {
+			emptyDirs = append(emptyDirs, basePrefix)
+			continue
+		}
+		rel, err := filepath.Rel(cleanDir, d)
+		if err != nil {
+			return UploadDirResult{}, err
+		}
+		emptyDirs = append(emptyDirs, basePrefix+filepath.ToSlash(rel)+"/")
+	}
+
+	ctx := context.Background()
+	client, uploader, _, err := s.clients(ctx, connName)
+	if err != nil {
+		return UploadDirResult{}, err
+	}
+
+	res := UploadDirResult{
+		RootPrefix: basePrefix,
+		TotalFiles: len(files),
+		TotalBytes: totalBytes,
+	}
+
+	tracker := &dirProgressTracker{
+		bucket:     bucket,
+		totalBytes: totalBytes,
+		totalFiles: len(files),
+		lastEmit:   time.Now(),
+	}
+	if len(files) > 0 {
+		tracker.emitCurrent(files[0].key, 0, false, "")
+	}
+
+	for _, f := range files {
+		if err := uploadSingleFileForDir(ctx, uploader, bucket, f.key, f.path, tracker); err != nil {
+			res.Errors = append(res.Errors, FailedKey{Key: f.key, Err: err.Error()})
+		} else {
+			res.Uploaded++
+			tracker.completedFiles++
+		}
+		tracker.completedBytes += f.size
+	}
+
+	for _, dirKey := range emptyDirs {
+		k := dirKey
+		_, err := client.PutObject(ctx, &s3.PutObjectInput{
+			Bucket: &bucket,
+			Key:    &k,
+			Body:   bytes.NewReader(nil),
+		})
+		if err != nil {
+			res.Errors = append(res.Errors, FailedKey{Key: k, Err: err.Error()})
+		} else {
+			res.Folders++
+		}
+	}
+
+	finalErr := ""
+	if len(res.Errors) > 0 {
+		finalErr = res.Errors[0].Err
+	}
+	tracker.emitCurrent(basePrefix, 0, true, finalErr)
+	return res, nil
+}
+
+func uploadSingleFileForDir(ctx context.Context, uploader *manager.Uploader, bucket, key, filePath string, tracker *dirProgressTracker) error { //nolint:staticcheck // matches PutObject uploader
+	f, err := os.Open(filePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+	pr := &dirFileProgressReader{
+		r:       f,
+		tracker: tracker,
+		key:     key,
+	}
+	_, err = uploader.Upload(ctx, &s3.PutObjectInput{ //nolint:staticcheck // matches PutObject uploader
+		Bucket: &bucket,
+		Key:    &key,
+		Body:   pr,
+	})
+	return err
+}
+
 // PutObject uploads a local file; >5MB bodies go through manager.Uploader's
 // multipart path with progress events.
 func (s *Service) PutObject(connName, bucket, key, filePath string) error {
@@ -583,6 +850,22 @@ func (s *Service) PickUploadFiles() ([]string, error) {
 		AllowsMultipleSelection: true,
 	})
 	return d.PromptForMultipleSelection()
+}
+
+// PickUploadDirectory opens a native directory open dialog; returns "" when cancelled.
+func (s *Service) PickUploadDirectory() (string, error) {
+	defer func() { _ = recover() }()
+	app := applicationGet()
+	if app == nil {
+		return "", fmt.Errorf("application not ready")
+	}
+	d := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:                   "Select folder to upload",
+		CanChooseFiles:          false,
+		CanChooseDirectories:    true,
+		AllowsMultipleSelection: false,
+	})
+	return d.PromptForSingleSelection()
 }
 
 func strPtrIfSet(s string) *string {

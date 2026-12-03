@@ -4,6 +4,7 @@ import AppProgress from "./AppProgress.vue";
 withDefaults(
   defineProps<{
     label: string;
+    detail?: string;
     value?: number;
     indeterminate?: boolean;
   }>(),
@@ -18,6 +19,7 @@ withDefaults(
       <span v-if="!indeterminate" class="transfer__pct">{{ Math.round(value) }}%</span>
     </div>
     <AppProgress :value="value" :indeterminate="indeterminate" :label="label" />
+    <div v-if="detail" class="transfer__detail">{{ detail }}</div>
   </div>
 </template>
 
@@ -58,5 +60,14 @@ withDefaults(
   font-variant-numeric: tabular-nums;
   color: var(--text-2);
   flex: none;
+}
+
+.transfer__detail {
+  font-size: var(--fs-xs);
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 </style>

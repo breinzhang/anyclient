@@ -7,6 +7,17 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **Redis** adds a command console in the workspace to execute arbitrary Redis
+  commands with quoted-argument parsing, command autocomplete, quick commands,
+  per-connection history, text/JSON reply views, blocking of streaming commands
+  (`SUBSCRIBE`, `MONITOR`, etc.), and automatic key-list refresh on mutating
+  commands.
+- **S3** adds folder creation (supporting nested paths) and recursive local
+  directory uploads with live file-count and byte progress reporting, preserving
+  empty leaf directories.
+
 ## [0.2.2] - 2026-12-02
 
 ### Fixed
