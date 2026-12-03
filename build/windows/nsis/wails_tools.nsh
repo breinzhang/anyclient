@@ -16,7 +16,7 @@
 !endif
 # Kept in sync with build/config.yml by scripts/release-version.mjs
 !ifndef INFO_PRODUCTVERSION
-    !define INFO_PRODUCTVERSION "0.2.2"
+    !define INFO_PRODUCTVERSION "0.3.0"
 !endif
 !ifndef INFO_COPYRIGHT
     !define INFO_COPYRIGHT "© 2026, brein"
