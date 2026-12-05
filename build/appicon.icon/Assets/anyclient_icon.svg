@@ -1,13 +1,35 @@
 <svg viewBox="0 0 1024 1024" xmlns="http://www.w3.org/2000/svg">
   <defs>
-    <linearGradient id="sky" x1="0" y1="0" x2="0.4" y2="1">
-      <stop offset="0" stop-color="#5cc8ff"/>
-      <stop offset="1" stop-color="#2b86e8"/>
+    <linearGradient id="sky" x1="0.2" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#56c7ff"/>
+      <stop offset="1" stop-color="#35a3fa"/>
+    </linearGradient>
+    <linearGradient id="bolt" x1="0.5" y1="0" x2="0.3" y2="1">
+      <stop offset="0" stop-color="#175ba0"/>
+      <stop offset="0.6" stop-color="#0e4582"/>
+      <stop offset="1" stop-color="#2078c8"/>
+    </linearGradient>
+    <linearGradient id="rightBlue" x1="0" y1="0" x2="0.5" y2="1">
+      <stop offset="0" stop-color="#60b0ff"/>
+      <stop offset="1" stop-color="#3793f0"/>
+    </linearGradient>
+    <linearGradient id="footBlue" x1="0.2" y1="0" x2="0.6" y2="1">
+      <stop offset="0" stop-color="#1c7dd4"/>
+      <stop offset="0.45" stop-color="#3fa0f8"/>
+      <stop offset="1" stop-color="#64b8ff"/>
     </linearGradient>
   </defs>
-  <path d="M432 256 L516 256 L326 672 L222 768 Z" fill="url(#sky)"/>
-  <path d="M516 256 L596 256 L472 528 L612 528 L572 612 L348 612 L222 768 L352 768 L422 652 L532 652 Z" fill="#ffffff"/>
-  <path d="M578 308 L636 446 L524 624 L612 456 Z" fill="url(#sky)" opacity="0.85"/>
-  <path d="M596 256 L802 768 L678 768 L570 500 L592 430 L552 346 Z" fill="#ffffff"/>
-  <path d="M626 640 L678 768 L802 768 L718 688 Z" fill="url(#sky)"/>
+  <g transform="translate(512 512) scale(1.18) translate(-512 -512)">
+    <polygon points="451,297 514,297 403,560 302,654" fill="url(#sky)"/>
+    <polygon points="514,297 582,297 456,554 531,538 511,597 302,654 403,560" fill="#ffffff"/>
+    <polygon points="302,654 364,638 330,726 270,726" fill="url(#footBlue)"/>
+    <polygon points="364,638 429,620 385,726 330,726" fill="#f3f7fc"/>
+    <polygon points="364,638 429,620 420,643 355,662" fill="#8bb4dc" opacity="0.65"/>
+    <polygon points="584,322 551,484 644,464 475,725 531,538 456,554" fill="url(#bolt)"/>
+    <polygon points="563,414 589,476 551,484" fill="url(#sky)"/>
+    <polygon points="585,320 644,464 589,476 563,414" fill="#ffffff"/>
+    <polygon points="619,536 673,672 640,726 583,590" fill="url(#rightBlue)"/>
+    <polygon points="673,672 753,726 640,726" fill="#2889e6"/>
+    <polygon points="652,484 753,726 673,672 619,536" fill="#ffffff"/>
+  </g>
 </svg>

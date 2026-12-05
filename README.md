@@ -1,14 +1,26 @@
-# anyclient
+<p align="center">
+  <img src="assets/icon.png" alt="anyclient icon" width="96" height="96" />
+</p>
 
-**Desktop GUI for S3, DynamoDB and Redis** — for AWS, LocalStack, DynamoDB Local, MinIO and any other compatible endpoint.
+<h1 align="center">anyclient</h1>
 
-[![CI](https://github.com/breinzhang/anyclient/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/breinzhang/anyclient)](../../releases/latest)
-[![npm](https://img.shields.io/npm/v/@brein/anyclient)](https://www.npmjs.com/package/@brein/anyclient)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20Apple%20Silicon%20%C2%B7%20Windows%20x64-blue.svg)](#installation)
+<p align="center">
+  Desktop GUI for S3, DynamoDB and Redis — for AWS, LocalStack, DynamoDB Local, MinIO and any other compatible endpoint.
+</p>
 
-English | [简体中文](README.zh-CN.md)
+<p align="center">
+  <strong>English</strong> | <a href="README.zh-CN.md">简体中文</a>
+</p>
+
+<p align="center">
+  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/breinzhang/anyclient/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/breinzhang/anyclient" alt="Release" /></a>
+  <a href="https://www.npmjs.com/package/@brein/anyclient"><img src="https://img.shields.io/npm/v/@brein/anyclient" alt="npm" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="#installation"><img src="https://img.shields.io/badge/platforms-macOS%20Apple%20Silicon%20%C2%B7%20Windows%20x64-blue.svg" alt="Platforms" /></a>
+</p>
+
+---
 
 anyclient is a native desktop application, built with Go, Wails and Vue 3. Each service keeps
 its own list of connections, so a LocalStack stack, a DynamoDB Local container, a MinIO server,

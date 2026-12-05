@@ -1,14 +1,26 @@
-# anyclient
+<p align="center">
+  <img src="assets/icon.png" alt="anyclient 图标" width="96" height="96" />
+</p>
 
-**S3 / DynamoDB / Redis 桌面图形客户端** —— 兼容 AWS、LocalStack、DynamoDB Local、MinIO 以及任意兼容端点。
+<h1 align="center">anyclient</h1>
 
-[![CI](https://github.com/breinzhang/anyclient/actions/workflows/ci.yml/badge.svg)](../../actions/workflows/ci.yml)
-[![Release](https://img.shields.io/github/v/release/breinzhang/anyclient)](../../releases/latest)
-[![npm](https://img.shields.io/npm/v/@brein/anyclient)](https://www.npmjs.com/package/@brein/anyclient)
-[![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
-[![Platforms](https://img.shields.io/badge/platforms-macOS%20Apple%20Silicon%20%C2%B7%20Windows%20x64-blue.svg)](#安装)
+<p align="center">
+  S3 / DynamoDB / Redis 桌面图形客户端 —— 兼容 AWS、LocalStack、DynamoDB Local、MinIO 以及任意兼容端点。
+</p>
 
-[English](README.md) | 简体中文
+<p align="center">
+  <a href="README.md">English</a> | <strong>简体中文</strong>
+</p>
+
+<p align="center">
+  <a href="../../actions/workflows/ci.yml"><img src="https://github.com/breinzhang/anyclient/actions/workflows/ci.yml/badge.svg" alt="CI" /></a>
+  <a href="../../releases/latest"><img src="https://img.shields.io/github/v/release/breinzhang/anyclient" alt="Release" /></a>
+  <a href="https://www.npmjs.com/package/@brein/anyclient"><img src="https://img.shields.io/npm/v/@brein/anyclient" alt="npm" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue.svg" alt="License: Apache-2.0" /></a>
+  <a href="#安装"><img src="https://img.shields.io/badge/platforms-macOS%20Apple%20Silicon%20%C2%B7%20Windows%20x64-blue.svg" alt="Platforms" /></a>
+</p>
+
+---
 
 anyclient 是一个原生桌面应用，基于 Go、Wails 和 Vue 3 构建。每个服务维护自己的连接列表，
 LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以在同一个窗口里并存、随时切换。
