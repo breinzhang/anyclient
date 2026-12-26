@@ -18,6 +18,10 @@ export function ActivateDynamoDBConn(name: string): $CancellablePromise<void> {
     return $Call.ByID(1233054958, name);
 }
 
+export function ActivateMySQLConn(name: string): $CancellablePromise<void> {
+    return $Call.ByID(3990804116, name);
+}
+
 export function ActivateRedisConn(name: string): $CancellablePromise<void> {
     return $Call.ByID(3287176069, name);
 }
@@ -28,6 +32,10 @@ export function ActivateS3Conn(name: string): $CancellablePromise<void> {
 
 export function DeleteDynamoDBConn(name: string): $CancellablePromise<void> {
     return $Call.ByID(1071266308, name);
+}
+
+export function DeleteMySQLConn(name: string): $CancellablePromise<void> {
+    return $Call.ByID(4262210022, name);
 }
 
 export function DeleteRedisConn(name: string): $CancellablePromise<void> {
@@ -43,6 +51,13 @@ export function DeleteS3Conn(name: string): $CancellablePromise<void> {
  */
 export function GetActiveDynamoDBConn(): $CancellablePromise<$models.AWSConn> {
     return $Call.ByID(415081399);
+}
+
+/**
+ * GetActiveMySQLConn returns the active MySQL / Aurora connection.
+ */
+export function GetActiveMySQLConn(): $CancellablePromise<$models.MySQLConn> {
+    return $Call.ByID(3796818019);
 }
 
 /**
@@ -82,6 +97,13 @@ export function ListDynamoDBConns(): $CancellablePromise<$models.AWSConn[] | nul
 }
 
 /**
+ * MySQL / Aurora connection management.
+ */
+export function ListMySQLConns(): $CancellablePromise<$models.MySQLConn[] | null> {
+    return $Call.ByID(1580992552);
+}
+
+/**
  * Redis connection management.
  */
 export function ListRedisConns(): $CancellablePromise<$models.RedisConn[] | null> {
@@ -97,6 +119,10 @@ export function ListS3Conns(): $CancellablePromise<$models.AWSConn[] | null> {
 
 export function SaveDynamoDBConn(c: $models.AWSConn): $CancellablePromise<void> {
     return $Call.ByID(2676608070, c);
+}
+
+export function SaveMySQLConn(c: $models.MySQLConn): $CancellablePromise<void> {
+    return $Call.ByID(743940460, c);
 }
 
 export function SaveRedisConn(c: $models.RedisConn): $CancellablePromise<void> {

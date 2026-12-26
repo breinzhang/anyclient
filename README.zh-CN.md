@@ -5,7 +5,7 @@
 <h1 align="center">anyclient</h1>
 
 <p align="center">
-  S3 / DynamoDB / Redis 桌面图形客户端 —— 兼容 AWS、LocalStack、DynamoDB Local、MinIO 以及任意兼容端点。
+  S3 / DynamoDB / Redis / MySQL 与 AWS Aurora 桌面图形客户端 —— 兼容 AWS、LocalStack、DynamoDB Local、MinIO 以及任意兼容端点。
 </p>
 
 <p align="center">
@@ -23,7 +23,7 @@
 ---
 
 anyclient 是一个原生桌面应用，基于 Go、Wails 和 Vue 3 构建。每个服务维护自己的连接列表，
-LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以在同一个窗口里并存、随时切换。
+LocalStack、DynamoDB Local、MinIO、本地 Redis、MySQL、亚马逊 AWS Aurora 与真实 AWS 账号可以在同一个窗口里并存、随时切换。
 
 > 界面文案目前只有简体中文。
 
@@ -40,9 +40,9 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
 
 ## 功能
 
-- **按服务独立管理连接。** DynamoDB、S3、Redis 各有一份连接列表和各自的「使用中」选择，端点可以随意
-  搭配。连接测试使用服务原生探测（ListTables、ListBuckets、PING），DynamoDB Local、MinIO 这类不带 STS
-  的端点同样能测通。
+- **按服务独立管理连接。** DynamoDB、S3、Redis、MySQL / Aurora 各有一份连接列表和各自的「使用中」选择，
+  端点可以随意搭配。连接测试使用服务原生探测（ListTables、ListBuckets、PING、SELECT VERSION()），
+  DynamoDB Local、MinIO 这类不带 STS 的端点同样能测通。
 - **DynamoDB**
   - 表：列表、详情（主键、GSI）、创建（含 GSI）、删除。
   - 条目：Scan 与 Query 分页（分区键、可选的排序键条件、选择 GSI），单条增删改查。
@@ -58,7 +58,18 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
 - **Redis**（standalone 与 cluster）
   - Key：SCAN 配合 glob 模式浏览，每个 Key 旁标注类型与 TTL；批量删除、重命名、设置或移除 TTL。
   - 值：查看并编辑 string、hash、list、set、zset、stream，hash 与 zset 支持按字段编辑。
+  - 命令控制台：执行任意 Redis 命令，支持引号参数解析、命令补全、历史记录与文本/JSON 视图。
   - 概览：模式（cluster 显示节点数）、版本、内存、Key 数量。
+- **MySQL 与亚马逊 AWS Aurora（MySQL 兼容）**
+  - 连接能力：支持标准 MySQL 与 AWS Aurora 双模式、密码或 AWS IAM 数据库令牌认证（复用 AWS Profile / SSO
+    或静态凭证）、一键发现 AWS Aurora 集群、内置 AWS RDS 官方 CA 证书链、Writer / Reader 节点切换、
+    只读保护以及 SSH 跳板机隧道（密码或私钥）。
+  - 对象浏览器：按数据表（支持展开预览列与主键）、视图、存储过程、函数与触发器分类浏览，支持查看 DDL。
+  - 数据网格与表设计：分页浏览、服务端筛选排序、双击单元格原地编辑并原子提交、行增删改、新增/删除列、
+    清空表、导出 SQL Dump / CSV / JSON 以及 Mock 测试数据生成。
+  - SQL 控制台与 ER 关系图：基于 CodeMirror 6 的全库表列自动补全、光标单条执行（`Cmd/Ctrl+Enter`）与全部执行
+    （`Shift+Cmd/Ctrl+Enter`）、EXPLAIN、SQL 格式化、导入 `.sql` 文件、无 `WHERE` 条件 `UPDATE`/`DELETE`
+    安全确认，以及基于外键自动绘制的可缩放交互式 SVG ER 关系图。
 - 深色与浅色主题。
 
 ## 安装
@@ -93,7 +104,8 @@ LocalStack、DynamoDB Local、MinIO、本地 Redis 和真实的 AWS 账号可以
    docker run -d -p 4566:4566 localstack/localstack           # DynamoDB + S3
    docker run -d -p 8000:8000 amazon/dynamodb-local           # 仅 DynamoDB
    docker run -d -p 9000:9000 minio/minio server /data        # S3
-   docker run -d -p 6379:6379 redis                            # Redis
+   docker run -d -p 6379:6379 redis                           # Redis
+   docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4  # MySQL
    ```
 
 2. 在左侧选择一个服务，点 **管理连接** → **新建连接**。填写名称和端点：
@@ -192,12 +204,13 @@ wails3 task build:server                       # 或者构建一个没有窗口�
 ### 项目结构
 
 ```
-main.go                  Wails v3 入口，注册 5 个 Service
+main.go                  Wails v3 入口，注册 6 个 Service
 internal/profile         按服务的连接配置存储、CRUD 与迁移
 internal/awscfg          aws.Config 构造
 internal/ddb             DynamoDB：表、条目、分页、批量
 internal/s3svc           S3：Bucket、Object、传输进度
-internal/redissvc        Redis：SCAN、各类型编辑、TTL（standalone 与 cluster）
+internal/redissvc        Redis：SCAN、各类型编辑、命令控制台、TTL（standalone 与 cluster）
+internal/mysqlsvc        MySQL 与 AWS Aurora：对象浏览、数据网格、SQL 控制台、ER 图、IAM 认证、SSH 隧道
 internal/itemedit        JSON、DynamoDB JSON 与表单属性之间的转换
 internal/httpdev         供浏览器调试的 HTTP transport
 frontend/src             Vue 3 + 自建 UI 组件库 + CodeMirror 6

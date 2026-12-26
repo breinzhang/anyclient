@@ -7,11 +7,14 @@ import ConnectionModal from "./components/ConnectionModal.vue";
 import DynamoDBView from "./components/DynamoDBView.vue";
 import S3View from "./components/S3View.vue";
 import RedisView from "./components/RedisView.vue";
+import MySQLView from "./components/MySQLView.vue";
 import {
   activeDDBConn,
+  activeMySQLConn,
   activeRedisConn,
   activeS3Conn,
   awsConnMeta,
+  mysqlConnMeta,
   openConnModal,
   refreshConns,
   sidebarOpen,
@@ -27,6 +30,7 @@ const SERVICES: ReadonlyArray<{ key: ViewKey; label: string; icon: IconName }> =
   { key: "dynamodb", label: "DynamoDB", icon: "database" },
   { key: "s3", label: "S3", icon: "cloud" },
   { key: "redis", label: "Redis", icon: "bolt" },
+  { key: "mysql", label: "MySQL", icon: "server" },
 ];
 
 const view = ref<ViewKey>("dynamodb");
@@ -36,6 +40,7 @@ const currentSidebarOpen = computed(() => sidebarOpen[view.value]);
 const activeConn = computed(() => {
   if (view.value === "s3") return activeS3Conn.value;
   if (view.value === "redis") return activeRedisConn.value;
+  if (view.value === "mysql") return activeMySQLConn.value;
   return activeDDBConn.value;
 });
 const hasActiveConn = computed(() => !!activeConn.value);
@@ -46,6 +51,9 @@ const connEndpointMeta = computed(() => {
   if ("addrs" in c) {
     const addrs = (c.addrs ?? []).join(", ");
     return c.cluster ? `Cluster · ${addrs}` : addrs;
+  }
+  if ("host" in c) {
+    return mysqlConnMeta(c);
   }
   return awsConnMeta(c);
 });
@@ -161,7 +169,8 @@ onUnmounted(() => {
     <div class="app__body">
       <DynamoDBView v-if="view === 'dynamodb'" />
       <S3View v-else-if="view === 's3'" />
-      <RedisView v-else />
+      <RedisView v-else-if="view === 'redis'" />
+      <MySQLView v-else />
     </div>
 
     <footer class="statusbar" aria-label="状态栏">

@@ -22,6 +22,37 @@ export interface AWSConn {
 }
 
 /**
+ * MySQLConn is one MySQL or Amazon Aurora MySQL connection.
+ * AuthMode is "" / "password" for standard password auth, or "iam" for AWS RDS/Aurora IAM auth.
+ * TLSMode supports "" / "preferred", "false", "skip-verify", "true", and "aws-rds".
+ */
+export interface MySQLConn {
+    "name": string;
+    "host": string;
+    "port": number;
+    "username": string;
+    "password"?: string;
+    "database"?: string;
+    "tlsMode"?: string;
+    "isAurora"?: boolean;
+    "readerHost"?: string;
+    "readOnly"?: boolean;
+    "authMode"?: string;
+    "region"?: string;
+    "awsProfile"?: string;
+    "accessKeyID"?: string;
+    "secretAccessKey"?: string;
+    "sessionToken"?: string;
+    "sshEnabled"?: boolean;
+    "sshHost"?: string;
+    "sshPort"?: number;
+    "sshUser"?: string;
+    "sshPassword"?: string;
+    "sshPrivateKeyPath"?: string;
+    "sshPassphrase"?: string;
+}
+
+/**
  * RedisConn is one Redis connection. Cluster mode uses every entry of Addrs;
  * standalone mode uses Addrs[0].
  */

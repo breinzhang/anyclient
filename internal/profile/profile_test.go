@@ -91,6 +91,47 @@ func TestRedisConnCRUD(t *testing.T) {
 	}
 }
 
+func TestMySQLConnCRUD(t *testing.T) {
+	store := newStore(t)
+
+	if err := store.SaveMySQL(profile.MySQLConn{Name: "bad-host", Username: "root"}); err == nil {
+		t.Fatal("empty host should be rejected")
+	}
+	if err := store.SaveMySQL(profile.MySQLConn{Name: "bad-user", Host: "127.0.0.1"}); err == nil {
+		t.Fatal("empty username should be rejected")
+	}
+	if err := store.SaveMySQL(profile.MySQLConn{Name: "bad-iam", Host: "db.cluster.rds.amazonaws.com", Username: "iam_user", IsAurora: true, AuthMode: "iam"}); err == nil {
+		t.Fatal("IAM auth without region or profile should be rejected")
+	}
+
+	c := profile.MySQLConn{
+		Name:       "aurora-prod",
+		Host:       "prod.cluster-abc.us-east-1.rds.amazonaws.com",
+		ReaderHost: "prod.cluster-ro-abc.us-east-1.rds.amazonaws.com",
+		Username:   "app_user",
+		IsAurora:   true,
+		AuthMode:   "iam",
+		Region:     "us-east-1",
+		TLSMode:    "aws-rds",
+	}
+	if err := store.SaveMySQL(c); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if err := store.ActivateMySQL("aurora-prod"); err != nil {
+		t.Fatalf("activate: %v", err)
+	}
+	got, err := store.ActiveMySQL()
+	if err != nil || got.Port != 3306 || !got.IsAurora || got.ReaderHost == "" || got.AuthMode != "iam" {
+		t.Fatalf("ActiveMySQL = %+v, %v", got, err)
+	}
+	if err := store.DeleteMySQL("aurora-prod"); err != nil {
+		t.Fatalf("delete: %v", err)
+	}
+	if _, err := store.ActiveMySQL(); err == nil {
+		t.Fatal("ActiveMySQL should fail after delete")
+	}
+}
+
 func TestLegacyMigration(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "config.json")

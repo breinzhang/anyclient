@@ -1,7 +1,7 @@
 // Package profile persists per-service connection configs (DynamoDB, S3,
-// Redis) as JSON under the user config directory. Each service keeps its own
-// connection list and active selection, so different endpoints can coexist
-// (LocalStack, DynamoDB Local, MinIO, a local Redis, ...).
+// Redis, MySQL) as JSON under the user config directory. Each service keeps its
+// own connection list and active selection, so different endpoints can coexist
+// (LocalStack, DynamoDB Local, MinIO, a local Redis, MySQL, Amazon Aurora, ...).
 package profile
 
 import (
@@ -26,6 +26,7 @@ const (
 	ServiceDynamoDB = "dynamodb"
 	ServiceS3       = "s3"
 	ServiceRedis    = "redis"
+	ServiceMySQL    = "mysql"
 )
 
 // AWSConn is one DynamoDB / S3 connection. EndpointURL empty means real AWS;
@@ -58,6 +59,37 @@ type RedisConn struct {
 
 func (c RedisConn) connName() string { return c.Name }
 
+// MySQLConn is one MySQL or Amazon Aurora MySQL connection.
+// AuthMode is "" / "password" for standard password auth, or "iam" for AWS RDS/Aurora IAM auth.
+// TLSMode supports "" / "preferred", "false", "skip-verify", "true", and "aws-rds".
+type MySQLConn struct {
+	Name              string `json:"name"`
+	Host              string `json:"host"`
+	Port              int    `json:"port"`
+	Username          string `json:"username"`
+	Password          string `json:"password,omitempty"`
+	Database          string `json:"database,omitempty"`
+	TLSMode           string `json:"tlsMode,omitempty"`
+	IsAurora          bool   `json:"isAurora,omitempty"`
+	ReaderHost        string `json:"readerHost,omitempty"`
+	ReadOnly          bool   `json:"readOnly,omitempty"`
+	AuthMode          string `json:"authMode,omitempty"`
+	Region            string `json:"region,omitempty"`
+	AWSProfile        string `json:"awsProfile,omitempty"`
+	AccessKeyID       string `json:"accessKeyID,omitempty"`
+	SecretAccessKey   string `json:"secretAccessKey,omitempty"`
+	SessionToken      string `json:"sessionToken,omitempty"`
+	SSHEnabled        bool   `json:"sshEnabled,omitempty"`
+	SSHHost           string `json:"sshHost,omitempty"`
+	SSHPort           int    `json:"sshPort,omitempty"`
+	SSHUser           string `json:"sshUser,omitempty"`
+	SSHPassword       string `json:"sshPassword,omitempty"`
+	SSHPrivateKeyPath string `json:"sshPrivateKeyPath,omitempty"`
+	SSHPassphrase     string `json:"sshPassphrase,omitempty"`
+}
+
+func (c MySQLConn) connName() string { return c.Name }
+
 // named lets the generic store helpers work on any conn type.
 type named interface{ connName() string }
 
@@ -88,6 +120,7 @@ type Config struct {
 	DynamoDB []AWSConn   `json:"dynamodb,omitempty"`
 	S3       []AWSConn   `json:"s3,omitempty"`
 	Redis    []RedisConn `json:"redis,omitempty"`
+	MySQL    []MySQLConn `json:"mysql,omitempty"`
 
 	// Profiles is the v1 unified-profile list; migrated on load and removed.
 	Profiles []legacyProfile `json:"profiles,omitempty"`
@@ -436,6 +469,90 @@ func (s *Store) GetRedis(name string) (RedisConn, error) {
 	return getOf(s, func(c *Config) []RedisConn { return c.Redis }, name)
 }
 
+// ---- MySQL / Aurora conns ----
+
+// ListMySQL returns all MySQL / Aurora connections.
+func (s *Store) ListMySQL() ([]MySQLConn, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	cfg, err := s.load()
+	if err != nil {
+		return nil, err
+	}
+	return cfg.MySQL, nil
+}
+
+// SaveMySQL upserts a MySQL / Aurora connection by name.
+func (s *Store) SaveMySQL(c MySQLConn) error {
+	return s.mutate(func(cfg *Config) error {
+		if c.Host == "" {
+			return errors.New("host is required")
+		}
+		if c.Username == "" {
+			return errors.New("username is required")
+		}
+		if c.Port == 0 {
+			c.Port = 3306
+		}
+		if c.Port < 1 || c.Port > 65535 {
+			return fmt.Errorf("port %d out of range (1-65535)", c.Port)
+		}
+		if c.AuthMode == "iam" && c.AWSProfile == "" && c.Region == "" {
+			return errors.New("region or AWS profile is required for IAM authentication")
+		}
+		if c.SSHEnabled {
+			if c.SSHHost == "" || c.SSHUser == "" {
+				return errors.New("SSH host and user are required when SSH tunnel is enabled")
+			}
+			if c.SSHPort == 0 {
+				c.SSHPort = 22
+			}
+			if c.SSHPort < 1 || c.SSHPort > 65535 {
+				return fmt.Errorf("SSH port %d out of range (1-65535)", c.SSHPort)
+			}
+		}
+		list, err := saveConn(cfg.MySQL, c)
+		cfg.MySQL = list
+		return err
+	})
+}
+
+// DeleteMySQL removes a MySQL / Aurora connection, clearing it as active.
+func (s *Store) DeleteMySQL(name string) error {
+	return s.mutate(func(cfg *Config) error {
+		list, err := deleteConn(cfg.MySQL, name)
+		cfg.MySQL = list
+		if err != nil {
+			return err
+		}
+		if cfg.Active[ServiceMySQL] == name {
+			delete(cfg.Active, ServiceMySQL)
+		}
+		return nil
+	})
+}
+
+// ActivateMySQL marks a MySQL / Aurora connection active.
+func (s *Store) ActivateMySQL(name string) error {
+	return s.mutate(func(cfg *Config) error {
+		if _, ok := findConn(cfg.MySQL, name); !ok {
+			return fmt.Errorf("connection %q not found", name)
+		}
+		setActive(cfg, ServiceMySQL, name)
+		return nil
+	})
+}
+
+// ActiveMySQL returns the active MySQL / Aurora connection.
+func (s *Store) ActiveMySQL() (MySQLConn, error) {
+	return activeOf(s, ServiceMySQL, func(c *Config) []MySQLConn { return c.MySQL })
+}
+
+// GetMySQL returns one MySQL / Aurora connection by name.
+func (s *Store) GetMySQL(name string) (MySQLConn, error) {
+	return getOf(s, func(c *Config) []MySQLConn { return c.MySQL }, name)
+}
+
 // ---- shared internals ----
 
 // setActive initialises the map lazily; writes to a nil map would panic.
@@ -514,6 +631,15 @@ func (s *Service) ActivateRedisConn(name string) error  { return s.store.Activat
 
 // GetActiveRedisConn returns the active Redis connection.
 func (s *Service) GetActiveRedisConn() (RedisConn, error) { return s.store.ActiveRedis() }
+
+// MySQL / Aurora connection management.
+func (s *Service) ListMySQLConns() ([]MySQLConn, error) { return s.store.ListMySQL() }
+func (s *Service) SaveMySQLConn(c MySQLConn) error      { return s.store.SaveMySQL(c) }
+func (s *Service) DeleteMySQLConn(name string) error    { return s.store.DeleteMySQL(name) }
+func (s *Service) ActivateMySQLConn(name string) error  { return s.store.ActivateMySQL(name) }
+
+// GetActiveMySQLConn returns the active MySQL / Aurora connection.
+func (s *Service) GetActiveMySQLConn() (MySQLConn, error) { return s.store.ActiveMySQL() }
 
 // GetConfigPath returns the on-disk config location.
 func (s *Service) GetConfigPath() string { return s.store.Path() }

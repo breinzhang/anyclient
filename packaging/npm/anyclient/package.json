@@ -1,7 +1,7 @@
 {
   "name": "__SCOPE__/anyclient",
   "version": "__VERSION__",
-  "description": "Desktop GUI for S3, DynamoDB and Redis (macOS Apple Silicon & Windows x64): AWS, LocalStack, DynamoDB Local, MinIO or any compatible endpoint",
+  "description": "Desktop GUI for S3, DynamoDB, Redis and MySQL / AWS Aurora (macOS Apple Silicon & Windows x64): AWS, LocalStack, DynamoDB Local, MinIO or any compatible endpoint",
   "license": "Apache-2.0",
   "author": "brein",
   "homepage": "__REPOSITORY_URL__#readme",
@@ -16,6 +16,8 @@
     "s3",
     "dynamodb",
     "redis",
+    "mysql",
+    "aurora",
     "localstack",
     "minio",
     "aws",

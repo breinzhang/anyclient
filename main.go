@@ -7,6 +7,7 @@ import (
 	"github.com/brein/awstool/internal/ddb"
 	"github.com/brein/awstool/internal/httpdev"
 	"github.com/brein/awstool/internal/itemedit"
+	"github.com/brein/awstool/internal/mysqlsvc"
 	"github.com/brein/awstool/internal/profile"
 	"github.com/brein/awstool/internal/redissvc"
 	"github.com/brein/awstool/internal/s3svc"
@@ -39,15 +40,19 @@ func main() {
 		transport = httpdev.NewTransport(addr)
 	}
 
+	mysqlService := mysqlsvc.NewService(store)
+	defer mysqlService.Close()
+
 	app := application.New(application.Options{
 		Name:        "anyclient",
-		Description: "S3 / DynamoDB / Redis visual tool for local and cloud services",
+		Description: "S3 / DynamoDB / Redis / MySQL & Aurora visual tool for local and cloud services",
 		Transport:   transport,
 		Services: []application.Service{
 			application.NewService(profile.NewService(store)),
 			application.NewService(ddb.NewService(store)),
 			application.NewService(s3svc.NewService(store)),
 			application.NewService(redissvc.NewService(store)),
+			application.NewService(mysqlService),
 			application.NewService(&itemedit.Service{}),
 		},
 		Assets: application.AssetOptions{

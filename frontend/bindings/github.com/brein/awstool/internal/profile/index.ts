@@ -8,5 +8,6 @@ export {
 
 export type {
     AWSConn,
+    MySQLConn,
     RedisConn
 } from "./models.js";

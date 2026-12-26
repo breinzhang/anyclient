@@ -5,7 +5,7 @@
 <h1 align="center">anyclient</h1>
 
 <p align="center">
-  Desktop GUI for S3, DynamoDB and Redis — for AWS, LocalStack, DynamoDB Local, MinIO and any other compatible endpoint.
+  Desktop GUI for S3, DynamoDB, Redis and MySQL / AWS Aurora — for AWS, LocalStack, DynamoDB Local, MinIO and any other compatible endpoint.
 </p>
 
 <p align="center">
@@ -24,7 +24,8 @@
 
 anyclient is a native desktop application, built with Go, Wails and Vue 3. Each service keeps
 its own list of connections, so a LocalStack stack, a DynamoDB Local container, a MinIO server,
-a local Redis and a real AWS account can coexist and be switched between in one window.
+a local Redis, a MySQL instance, an Amazon Aurora cluster and a real AWS account can coexist and
+be switched between in one window.
 
 > The interface is currently available in Simplified Chinese only.
 
@@ -41,10 +42,10 @@ a local Redis and a real AWS account can coexist and be switched between in one 
 
 ## Features
 
-- **Per-service connections.** DynamoDB, S3 and Redis each have their own connection list and an
-  active selection. Endpoints can be mixed freely; a connection test uses a native probe
-  (ListTables, ListBuckets or PING), so endpoints without STS such as DynamoDB Local and MinIO
-  test fine.
+- **Per-service connections.** DynamoDB, S3, Redis and MySQL / Aurora each have their own
+  connection list and an active selection. Endpoints can be mixed freely; a connection test uses
+  a native probe (ListTables, ListBuckets, PING or SELECT VERSION()), so endpoints without STS
+  such as DynamoDB Local and MinIO test fine.
 - **DynamoDB**
   - Tables: list, details (keys, GSIs), create (with GSIs) and delete.
   - Items: paginated Scan and Query (partition key, optional sort-key condition, GSI selection),
@@ -64,7 +65,23 @@ a local Redis and a real AWS account can coexist and be switched between in one 
     rename, set or remove a TTL.
   - Values: view and edit string, hash, list, set, sorted set and stream values, with
     field-level editing for hashes and sorted sets.
+  - Command console: execute arbitrary Redis commands with quoted arguments, autocomplete,
+    history and text/JSON reply views.
   - Overview: mode (and node count for clusters), version, memory usage and key count.
+- **MySQL and Amazon Aurora (MySQL-Compatible)**
+  - Connections: standard MySQL and Amazon Aurora modes, password or AWS IAM database token
+    authentication (reusing AWS Profile / SSO or static credentials), one-click AWS Aurora
+    cluster discovery, built-in AWS RDS global CA bundle for TLS, Writer / Reader endpoint
+    switching, read-only protection, and SSH bastion tunneling (password or private key).
+  - Explorer: categorized database object tree for tables (with inline expandable columns and
+    primary keys), views, stored procedures, functions and triggers with DDL inspection.
+  - Data grid & schema: paginated table browsing with server-side filtering and sorting, inline
+    cell editing with atomic batch commit and SQL preview, row insert/edit/delete, visual table
+    design (add/drop column, truncate), SQL/CSV/JSON export and realistic Mock data generation.
+  - SQL console & ER diagram: CodeMirror 6 MySQL editor with full-database schema autocomplete,
+    run current statement (`Cmd/Ctrl+Enter`) or full script (`Shift+Cmd/Ctrl+Enter`), EXPLAIN,
+    SQL formatting, `.sql` file import, safety prompts for `UPDATE`/`DELETE` without `WHERE`,
+    and an interactive pan/zoom SVG ER diagram generated from foreign keys.
 - Dark and light themes.
 
 ## Installation
@@ -102,7 +119,8 @@ Notes on the first launch:
    docker run -d -p 4566:4566 localstack/localstack           # DynamoDB + S3
    docker run -d -p 8000:8000 amazon/dynamodb-local           # DynamoDB only
    docker run -d -p 9000:9000 minio/minio server /data        # S3
-   docker run -d -p 6379:6379 redis                            # Redis
+   docker run -d -p 6379:6379 redis                           # Redis
+   docker run -d -p 3306:3306 -e MYSQL_ROOT_PASSWORD=root mysql:8.4  # MySQL
    ```
 
 2. Pick a service in the sidebar, then open **Manage connections** (管理连接) → **New connection** (新建连接).
@@ -206,12 +224,13 @@ Native file dialogs and progress events only work inside the desktop window.
 ### Project layout
 
 ```
-main.go                  Wails v3 entry point; registers the five services
+main.go                  Wails v3 entry point; registers the six services
 internal/profile         per-service connection storage, CRUD and migration
 internal/awscfg          aws.Config construction
 internal/ddb             DynamoDB: tables, items, pagination, batches
 internal/s3svc           S3: buckets, objects, transfer progress
-internal/redissvc        Redis: SCAN, typed key editing, TTL (standalone and cluster)
+internal/redissvc        Redis: SCAN, typed key editing, command console, TTL (standalone and cluster)
+internal/mysqlsvc        MySQL & Amazon Aurora: explorer, data grid, SQL console, ER diagram, IAM auth, SSH tunnel
 internal/itemedit        conversion between JSON, DynamoDB JSON and form attributes
 internal/httpdev         HTTP transport for browser debugging
 frontend/src             Vue 3 + in-house UI kit + CodeMirror 6

@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **MySQL and Amazon Aurora (MySQL-Compatible)** client service with per-service
+  connection management supporting standard MySQL and AWS Aurora clusters,
+  password and AWS IAM database token authentication (reusing AWS Profile / SSO
+  or static credentials), one-click AWS Aurora cluster discovery via RDS
+  `DescribeDBClusters`, embedded AWS RDS global CA bundle TLS verification,
+  Writer / Reader endpoint switching, cluster topology inspection
+  (`INFORMATION_SCHEMA.REPLICA_HOST_STATUS`), read-only protection, and SSH
+  bastion tunneling (password or private key).
+- **MySQL Workspace** with categorized object explorer (tables with expandable
+  columns and primary keys, views, procedures, functions and triggers),
+  paginated data browser with server-side filtering/sorting, inline cell editing
+  with SQL preview and atomic batch commit, row CRUD, table design (add/drop
+  column, truncate), SQL/CSV/JSON export, Mock data generation, CodeMirror 6 SQL
+  console (full-DB schema autocomplete, run current statement or full script,
+  `EXPLAIN`, SQL formatter, `.sql` import, and confirmation guards for
+  `UPDATE`/`DELETE` without `WHERE`), and an interactive pan/zoom SVG ER diagram.
+
 ## [0.3.0] - 2026-12-03
 
 ### Added

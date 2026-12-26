@@ -6,11 +6,13 @@ import { useAnchoredMenu, type MenuItem } from "../lib/menu";
 import { toast } from "../lib/feedback";
 import {
   activeDDBConn,
+  activeMySQLConn,
   activeRedisConn,
   activeS3Conn,
   activateConn,
   ddbConns,
   errMsg,
+  mysqlConns,
   openConnModal,
   redisConns,
   s3Conns,
@@ -19,7 +21,8 @@ import {
 import * as DDB from "../../bindings/github.com/brein/awstool/internal/ddb/service";
 import * as S3 from "../../bindings/github.com/brein/awstool/internal/s3svc/service";
 import * as Redis from "../../bindings/github.com/brein/awstool/internal/redissvc/service";
-import type { AWSConn, RedisConn } from "../../bindings/github.com/brein/awstool/internal/profile/models";
+import * as MySQL from "../../bindings/github.com/brein/awstool/internal/mysqlsvc/service";
+import type { AWSConn, MySQLConn, RedisConn } from "../../bindings/github.com/brein/awstool/internal/profile/models";
 
 const props = defineProps<{
   service: ServiceKey;
@@ -27,14 +30,22 @@ const props = defineProps<{
 }>();
 
 const conns = computed(() =>
-  props.service === "s3" ? s3Conns.value : props.service === "redis" ? redisConns.value : ddbConns.value
+  props.service === "s3"
+    ? s3Conns.value
+    : props.service === "redis"
+      ? redisConns.value
+      : props.service === "mysql"
+        ? mysqlConns.value
+        : ddbConns.value
 );
 const active = computed(() =>
   props.service === "s3"
     ? activeS3Conn.value
     : props.service === "redis"
       ? activeRedisConn.value
-      : activeDDBConn.value
+      : props.service === "mysql"
+        ? activeMySQLConn.value
+        : activeDDBConn.value
 );
 
 const { open, anchor, toggle } = useAnchoredMenu();
@@ -52,6 +63,11 @@ async function testConn() {
     } else if (props.service === "redis") {
       const r = await Redis.TestConn(c as RedisConn);
       summary = `${r.mode} · ${r.dbSize} 个 Key`;
+      elapsedMs = r.elapsedMs;
+    } else if (props.service === "mysql") {
+      const r = await MySQL.TestConn(c as MySQLConn);
+      const engine = r.auroraVersion ? `Aurora ${r.auroraVersion}` : `MySQL ${r.version}`;
+      summary = `${engine} · ${r.databases} 个数据库`;
       elapsedMs = r.elapsedMs;
     } else {
       const r = await DDB.TestConn(c as AWSConn);

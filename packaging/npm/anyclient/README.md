@@ -1,6 +1,6 @@
 # anyclient
 
-Desktop GUI for **S3**, **DynamoDB** and **Redis**, built with Go, Wails and Vue 3.
+Desktop GUI for **S3**, **DynamoDB**, **Redis**, and **MySQL / AWS Aurora**, built with Go, Wails and Vue 3.
 Point each service at AWS, LocalStack, DynamoDB Local, MinIO or any other compatible endpoint.
 
 ## Install
