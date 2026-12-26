@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-26
+
 ### Added
 
 - **MySQL and Amazon Aurora (MySQL-Compatible)** client service with per-service
@@ -108,7 +110,8 @@ First public release.
 - Installers for macOS Apple Silicon (DMG / ZIP) and Windows x64 (NSIS /
   portable ZIP), plus an npm launcher with per-platform packages.
 
-[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/breinzhang/anyclient/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/breinzhang/anyclient/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/breinzhang/anyclient/compare/v0.2.1...v0.2.2
 [0.2.1]: https://github.com/breinzhang/anyclient/compare/v0.2.0...v0.2.1
