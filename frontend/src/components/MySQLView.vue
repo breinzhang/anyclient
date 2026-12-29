@@ -15,6 +15,9 @@ import AppMenu from "./ui/AppMenu.vue";
 import AppIcon from "./ui/AppIcon.vue";
 import EmptyState from "./ui/EmptyState.vue";
 import TablePagination from "./ui/TablePagination.vue";
+import { tableSelectSQL, inferMockKind } from "../lib/sqlTools";
+import { emptyQuery, copyQuery, request, removeConditions, type Query } from "../lib/mysqlQuery";
+import MySQLFilters from "./MySQLFilters.vue";
 import MySQLConsole from "./MySQLConsole.vue";
 import MySQLERDiagram from "./MySQLERDiagram.vue";
 import { useAnchoredMenu, type MenuItem } from "../lib/menu";
@@ -22,7 +25,6 @@ import { useSplitWidth } from "../lib/useSplitWidth";
 import { copyText } from "../lib/clipboard";
 import { toast, confirm } from "../lib/feedback";
 import { humanSize } from "../lib/format";
-import { inferMockKind } from "../lib/sqlTools";
 import { activeMySQLConn, errMsg, openConnModal, sidebarOpen } from "../lib/state";
 import * as MySQL from "../../bindings/github.com/brein/awstool/internal/mysqlsvc/service";
 import type {
@@ -215,8 +217,6 @@ async function loadObjects() {
     const validNames = new Set([...(objs.tables ?? []), ...(objs.views ?? [])].map((t) => t.name));
     if (selectedTable.value && !validNames.has(selectedTable.value)) {
       selectedTable.value = "";
-      tableSchema.value = null;
-      rowsResult.value = null;
     }
   } catch (e) {
     if (conn === connName.value) toast(errMsg(e), "error");
@@ -285,44 +285,45 @@ const pageSize = ref(PAGE_SIZES.includes(savedPageSize) ? savedPageSize : 50);
 const page = ref(1);
 const selectedRowKeys = ref<string[]>([]);
 const currentRowKey = ref<string | null>(null);
-let loadSeq = 0;
+let rowsSeq = 0;
+let schemaSeq = 0;
 
-const filterForm = reactive({
-  col: "",
-  op: "=",
-  val: "",
-  sortCol: "",
-  sortDir: "asc",
-});
+watch([connName, selectedDb, selectedTable], () => {
+  rowsSeq++;
+  schemaSeq++;
+  loadingRows.value = false;
+  loadingSchema.value = false;
+  rowsResult.value = null;
+  tableSchema.value = null;
+}, { flush: "sync" });
 
-const FILTER_OPS: SelectOption[] = [
-  { label: "=", value: "=" },
-  { label: "!=", value: "!=" },
-  { label: "LIKE", value: "LIKE" },
-  { label: ">", value: ">" },
-  { label: ">=", value: ">=" },
-  { label: "<", value: "<" },
-  { label: "<=", value: "<=" },
-  { label: "IS NULL", value: "IS NULL" },
-  { label: "IS NOT NULL", value: "IS NOT NULL" },
-];
+const draft = ref(emptyQuery());
+const applied = ref(emptyQuery());
+const queryFields = computed(() => tableSchema.value?.columns ??
+  (rowsResult.value?.columns ?? []).map(c => ({ name: c.name, dataType: c.type, columnType: c.type })));
 
-const SORT_DIRS: SelectOption[] = [
-  { label: "ASC", value: "asc" },
-  { label: "DESC", value: "desc" },
-];
+async function editQuery(sql: string) {
+  detailMode.value = "console";
+  await nextTick();
+  consoleRef.value?.setSQL(sql);
+}
 
-const filterColOptions = computed<SelectOption[]>(() => [
-  { label: "筛选列", value: "" },
-  ...(tableSchema.value?.columns ?? []).map((c) => ({ label: c.name, value: c.name })),
-]);
+const activeSorts = computed(() => applied.value.sorts.map(s => ({
+  key: "c_" + queryFields.value.findIndex(f => f.name === s.column),
+  descending: s.direction === "DESC",
+})));
 
-const sortColOptions = computed<SelectOption[]>(() => [
-  { label: "默认排序", value: "" },
-  ...(tableSchema.value?.columns ?? []).map((c) => ({ label: `按 ${c.name}`, value: c.name })),
-]);
-
-const needsFilterVal = computed(() => filterForm.op !== "IS NULL" && filterForm.op !== "IS NOT NULL");
+function sortHeader(key: string) {
+  const column = queryFields.value[Number(key.slice(2))]?.name;
+  if (!column) return;
+  const q = copyQuery(applied.value);
+  const first = q.sorts[0];
+  if (first?.column !== column) q.sorts = [{ column, direction: "ASC" }];
+  else if (first.direction === "ASC") first.direction = "DESC";
+  else q.sorts.shift();
+  draft.value.sorts = copyQuery(q).sorts;
+  applyFilter(q);
+}
 
 async function selectTable(name: string, targetMode?: DetailMode) {
   if (targetMode) detailMode.value = targetMode;
@@ -331,16 +332,13 @@ async function selectTable(name: string, targetMode?: DetailMode) {
   const changed = name !== selectedTable.value;
   selectedTable.value = name;
   discardInlineEdits();
-  if (!name) {
-    tableSchema.value = null;
-    rowsResult.value = null;
-    return;
-  }
+  if (!name) return;
   if (changed) {
     page.value = 1;
     selectedRowKeys.value = [];
     currentRowKey.value = null;
-    Object.assign(filterForm, { col: "", op: "=", val: "", sortCol: "", sortDir: "asc" });
+    draft.value = emptyQuery();
+    applied.value = emptyQuery();
   }
   await Promise.all([loadSchema(), loadRows()]);
 }
@@ -350,55 +348,51 @@ async function loadSchema() {
     tableSchema.value = null;
     return;
   }
-  const seq = loadSeq;
+  const seq = ++schemaSeq;
   loadingSchema.value = true;
   try {
     const s = await MySQL.DescribeTable(connName.value, selectedDb.value, selectedTable.value);
-    if (seq === loadSeq) tableSchema.value = s;
+    if (seq === schemaSeq) tableSchema.value = s;
   } catch (e) {
-    if (seq === loadSeq) toast(errMsg(e), "error");
+    if (seq === schemaSeq) toast(errMsg(e), "error");
   } finally {
-    loadingSchema.value = false;
+    if (seq === schemaSeq) loadingSchema.value = false;
   }
 }
 
-async function loadRows() {
+async function loadRows(query = applied.value): Promise<void> {
   if (!connName.value || !selectedDb.value || !selectedTable.value) {
     rowsResult.value = null;
     return;
   }
-  const seq = ++loadSeq;
+  const seq = ++rowsSeq;
   loadingRows.value = true;
   try {
-    const res = await MySQL.QueryTableRows(connName.value, selectedDb.value, selectedTable.value, {
-      page: page.value,
-      pageSize: pageSize.value,
-      sortCol: filterForm.sortCol || undefined,
-      sortDir: filterForm.sortCol ? filterForm.sortDir : undefined,
-      filterCol: filterForm.col || undefined,
-      filterOp: filterForm.col ? filterForm.op : undefined,
-      filterVal: filterForm.col && needsFilterVal.value ? filterForm.val : undefined,
-    });
-    if (seq !== loadSeq) return;
+    const res = await MySQL.QueryTableRows(connName.value, selectedDb.value, selectedTable.value,
+      request(query, page.value, pageSize.value));
+    if (seq !== rowsSeq) return;
+    const lastPage = Math.max(1, Math.ceil(res.total / pageSize.value));
+    if (page.value > lastPage) {
+      page.value = lastPage;
+      return await loadRows(query);
+    }
+    applied.value = query;
     rowsResult.value = res;
     selectedRowKeys.value = [];
     discardInlineEdits();
   } catch (e) {
-    if (seq === loadSeq) toast(errMsg(e), "error");
+    if (seq === rowsSeq) {
+      page.value = rowsResult.value?.page ?? 1;
+      toast(errMsg(e), "error");
+    }
   } finally {
-    if (seq === loadSeq) loadingRows.value = false;
+    if (seq === rowsSeq) loadingRows.value = false;
   }
 }
 
-function applyFilter() {
+function applyFilter(query: Query) {
   page.value = 1;
-  void loadRows();
-}
-
-function resetFilter() {
-  Object.assign(filterForm, { col: "", op: "=", val: "", sortCol: "", sortDir: "asc" });
-  page.value = 1;
-  void loadRows();
+  void loadRows(query);
 }
 
 function onPageSizeChange(n: number) {
@@ -446,12 +440,6 @@ const dataColumns = computed<TableColumn<DataRow>[]>(() => {
     sticky: idx === 0 && pkSet.value.has(c.name),
     primary: pkSet.value.has(c.name),
     minWidth: "96px",
-    sortValue: (row) => {
-      const cell = row.cells[idx];
-      if (!cell || cell.isNull) return "";
-      const n = Number(cell.value);
-      return cell.value !== "" && Number.isFinite(n) ? n : cell.value;
-    },
   }));
 });
 
@@ -769,6 +757,20 @@ const exporting = ref(false);
 const exportPreview = ref<ExportResult | null>(null);
 const exportError = ref("");
 
+const exportRequest = computed(() => [
+  connName.value,
+  selectedDb.value,
+  exportTargetTable.value,
+  exportFormat.value,
+  exportIncludeData.value,
+  exportMaxRows.value || 5000,
+] as const);
+
+watch([exportRequest, exportOpen], () => {
+  exportPreview.value = null;
+  exportError.value = "";
+});
+
 const EXPORT_FORMAT_OPTIONS = computed(() =>
   exportTargetTable.value
     ? [
@@ -784,8 +786,6 @@ function openExportModal(tableName = "") {
   exportFormat.value = "sql";
   exportIncludeData.value = true;
   exportMaxRows.value = 5000;
-  exportPreview.value = null;
-  exportError.value = "";
   exportOpen.value = true;
 }
 
@@ -793,21 +793,16 @@ async function generateExport(autoDownload = false) {
   if (!connName.value || !selectedDb.value || exporting.value) return;
   exportError.value = "";
   exporting.value = true;
+  const request = exportRequest.value;
   try {
-    const res = await MySQL.ExportData(
-      connName.value,
-      selectedDb.value,
-      exportTargetTable.value,
-      exportFormat.value,
-      exportIncludeData.value,
-      exportMaxRows.value || 5000
-    );
+    const res = await MySQL.ExportData(...request);
+    if (!exportOpen.value || request !== exportRequest.value) return;
     exportPreview.value = res;
     if (autoDownload) {
       downloadExport(res);
     }
   } catch (e) {
-    exportError.value = errMsg(e);
+    if (request === exportRequest.value) exportError.value = errMsg(e);
   } finally {
     exporting.value = false;
   }
@@ -952,6 +947,10 @@ async function dropColumn(colName: string) {
   if (!ok) return;
   try {
     await MySQL.DropColumn(connName.value, selectedDb.value, selectedTable.value, colName);
+    for (const query of [draft.value, applied.value]) {
+      removeConditions(query.filter, c => c.column === colName);
+      query.sorts = query.sorts.filter(s => s.column !== colName);
+    }
     toast(`已删除列 ${colName}`);
     await Promise.all([loadObjects(), loadSchema(), loadRows()]);
   } catch (e) {
@@ -982,27 +981,31 @@ const ddlModalOpen = ref(false);
 const ddlModalTitle = ref("");
 const ddlModalContent = ref("");
 const ddlModalLoading = ref(false);
+const ddlModalError = ref("");
 
 async function openObjectDDL(kind: string, name: string) {
   ddlModalTitle.value = `${kind} · ${name}`;
   ddlModalContent.value = "";
+  ddlModalError.value = "";
   ddlModalOpen.value = true;
   ddlModalLoading.value = true;
   try {
     ddlModalContent.value = await MySQL.GetObjectDDL(connName.value, selectedDb.value, kind, name);
+    if (!ddlModalContent.value) ddlModalError.value = "数据库未返回对象定义，请检查查看定义的权限。";
   } catch (e) {
-    ddlModalContent.value = `-- 读取失败：${errMsg(e)}`;
+    ddlModalError.value = errMsg(e);
   } finally {
     ddlModalLoading.value = false;
   }
 }
 
-function sendDDLToConsole() {
+async function sendDDLToConsole() {
   if (!ddlModalContent.value) return;
   ddlModalOpen.value = false;
   detailMode.value = "console";
   const ddl = ddlModalContent.value;
-  setTimeout(() => consoleRef.value?.setSQL(ddl, false), 0);
+  await nextTick();
+  consoleRef.value?.setSQL(ddl);
 }
 
 // ------------------------------------------------------------- create database / drop table
@@ -1051,8 +1054,6 @@ async function dropTable(name: string) {
     toast(`已删除 ${name}`);
     if (selectedTable.value === name) {
       selectedTable.value = "";
-      tableSchema.value = null;
-      rowsResult.value = null;
     }
     await loadObjects();
   } catch (e) {
@@ -1096,10 +1097,12 @@ const tblMenuItems = computed<MenuItem[]>(() => [
   {
     label: "生成 SELECT 查询",
     icon: "terminal",
-    onSelect: () => {
-      detailMode.value = "console";
-      const t = menuTableName.value;
-      setTimeout(() => consoleRef.value?.setSQL(`SELECT *\nFROM \`${t}\`\nLIMIT 100;`, true), 0);
+    onSelect: async () => {
+      const table = menuTableName.value;
+      if (table !== selectedTable.value) void selectTable(table, "console");
+      else detailMode.value = "console";
+      await nextTick();
+      consoleRef.value?.setSQL(tableSelectSQL(table), true);
     },
   },
   {
@@ -1176,8 +1179,6 @@ async function refreshAll() {
 watch(connName, () => {
   selectedDb.value = "";
   selectedTable.value = "";
-  tableSchema.value = null;
-  rowsResult.value = null;
   erDiagram.value = null;
   objectFilter.value = "";
   expandedTables.value = new Set();
@@ -1187,8 +1188,6 @@ watch(connName, () => {
 
 watch(selectedDb, () => {
   selectedTable.value = "";
-  tableSchema.value = null;
-  rowsResult.value = null;
   erDiagram.value = null;
   expandedTables.value = new Set();
   discardInlineEdits();
@@ -1294,7 +1293,7 @@ onMounted(() => {
                 <span class="list-row__label mono" :title="t.name">{{ t.name }}</span>
               </button>
               <span class="row-tail">
-                <span class="mysql-table-row__count mono">{{ t.rows.toLocaleString() }}</span>
+                <span class="mysql-table-row__count mono" title="MySQL 估算行数">≈{{ t.rows.toLocaleString() }}</span>
                 <AppIconButton
                   icon="more"
                   :label="`${t.name} 表操作`"
@@ -1410,21 +1409,24 @@ onMounted(() => {
       </div>
 
       <!-- SQL Console -->
-      <MySQLConsole
-        v-if="detailMode === 'console'"
-        ref="consoleRef"
-        :conn-name="connName"
-        :database="selectedDb"
-        :schema="schemaMapForSQL"
-        :default-table="selectedTable"
-        :is-aurora="isAurora"
-        :read-only="isReadOnly"
-        @mutated="onConsoleMutated"
-      />
+      <KeepAlive :max="1">
+        <MySQLConsole
+          v-if="detailMode === 'console'"
+          :key="JSON.stringify([connName, selectedDb, selectedTable])"
+          ref="consoleRef"
+          :conn-name="connName"
+          :database="selectedDb"
+          :schema="schemaMapForSQL"
+          :default-table="selectedTable"
+          :is-aurora="isAurora"
+          :read-only="isReadOnly"
+          @mutated="onConsoleMutated"
+        />
+      </KeepAlive>
 
       <!-- ER Diagram -->
       <MySQLERDiagram
-        v-else-if="detailMode === 'er'"
+        v-if="detailMode === 'er'"
         :diagram="erDiagram"
         :loading="loadingER"
         @refresh="loadERDiagram"
@@ -1496,7 +1498,7 @@ onMounted(() => {
       </section>
 
       <!-- No table selected -->
-      <div v-else-if="!selectedTable" class="detail-empty">
+      <div v-else-if="!selectedTable && detailMode !== 'console'" class="detail-empty">
         <EmptyState
           icon="grid"
           title="选择一张数据表"
@@ -1546,7 +1548,7 @@ onMounted(() => {
             >
               Mock 数据
             </AppButton>
-            <AppButton variant="ghost" size="sm" icon="refresh" :loading="loadingRows" @click="loadRows">刷新</AppButton>
+            <AppButton variant="ghost" size="sm" icon="refresh" :loading="loadingRows" @click="loadRows()">刷新</AppButton>
             <AppButton
               v-if="!isReadOnly && currentTableSummary?.type !== 'VIEW'"
               variant="primary"
@@ -1559,28 +1561,25 @@ onMounted(() => {
           </div>
         </div>
 
-        <form class="mysql-filter-bar" @submit.prevent="applyFilter">
-          <AppSelect v-model="filterForm.col" :options="filterColOptions" size="sm" label="筛选列" class="filter-col" />
-          <AppSelect v-model="filterForm.op" :options="FILTER_OPS" size="sm" label="比较符" class="filter-op" :disabled="!filterForm.col" />
-          <AppInput
-            v-if="needsFilterVal"
-            v-model="filterForm.val"
-            size="sm"
-            placeholder="筛选值（LIKE 支持 % 通配符）"
-            aria-label="筛选值"
-            :disabled="!filterForm.col"
-            class="filter-val"
-            clearable
-          />
-          <AppSelect v-model="filterForm.sortCol" :options="sortColOptions" size="sm" label="服务端排序列" class="filter-sort" @update:model-value="applyFilter" />
-          <AppSelect v-if="filterForm.sortCol" v-model="filterForm.sortDir" :options="SORT_DIRS" size="sm" label="排序方向" class="filter-dir" @update:model-value="applyFilter" />
-          <AppButton type="submit" size="sm" icon="filter" :disabled="(!filterForm.col && !filterForm.sortCol) || loadingRows">查询</AppButton>
-          <AppButton v-if="filterForm.col || filterForm.sortCol" type="button" variant="ghost" size="sm" @click="resetFilter">重置</AppButton>
-        </form>
+        <MySQLFilters
+          v-model="draft"
+          :connection="connName"
+          :database="selectedDb"
+          :table="selectedTable"
+          :fields="queryFields"
+          :applied="applied"
+          :page="page"
+          :page-size="pageSize"
+          :loading="loadingRows"
+          @apply="applyFilter"
+          @edit="editQuery"
+        />
 
         <AppTable
           class="mysql-data-table"
           :columns="dataColumns"
+          :remote-sort="activeSorts"
+          @sort="sortHeader"
           :rows="dataRows"
           :row-key="(r: DataRow) => String(r.__idx)"
           :loading="loadingRows"
@@ -1654,7 +1653,7 @@ onMounted(() => {
       </template>
 
       <!-- Table Schema & DDL -->
-      <section v-else class="schema-panel" aria-label="表结构">
+      <section v-else-if="detailMode === 'schema'" class="schema-panel" aria-label="表结构">
         <div class="detail-head">
           <div class="detail-head__title-wrap">
             <h2 class="t-title detail-head__title mono">{{ selectedTable }}</h2>
@@ -1807,7 +1806,7 @@ onMounted(() => {
           <span>{{ exportError }}</span>
         </div>
         <AppField label="导出格式">
-          <AppSegmented v-model="exportFormat" :options="EXPORT_FORMAT_OPTIONS" label="导出格式" @update:model-value="exportPreview = null" />
+          <AppSegmented v-model="exportFormat" :options="EXPORT_FORMAT_OPTIONS" label="导出格式" />
         </AppField>
         <AppField v-if="exportFormat === 'sql'" label="包含数据">
           <AppSwitch v-model="exportIncludeData" label="同时导出 INSERT 数据记录（关闭则仅导出表结构 DDL）" />
@@ -1909,7 +1908,8 @@ onMounted(() => {
 
     <!-- Object DDL Modal (Procedures / Functions / Triggers) -->
     <AppModal v-model:open="ddlModalOpen" :title="ddlModalTitle" :width="680">
-      <pre class="ddl-box mono">{{ ddlModalLoading ? "正在加载定义…" : ddlModalContent }}</pre>
+      <div v-if="ddlModalError" role="alert" class="error-banner">{{ ddlModalError }}</div>
+      <pre v-else class="ddl-box mono">{{ ddlModalLoading ? "正在加载定义…" : ddlModalContent }}</pre>
       <template #footer>
         <AppButton variant="ghost" @click="ddlModalOpen = false">关闭</AppButton>
         <AppButton icon="terminal" :disabled="!ddlModalContent" @click="sendDDLToConsole">在 SQL 编辑器打开</AppButton>
@@ -2131,36 +2131,6 @@ onMounted(() => {
   gap: 4px;
   background: var(--warning-soft);
   color: var(--warning);
-}
-
-.mysql-filter-bar {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--s2);
-  flex: none;
-  margin-block-end: var(--s3);
-}
-
-.filter-col {
-  width: 150px;
-}
-
-.filter-op {
-  width: 110px;
-}
-
-.filter-val {
-  flex: 1;
-  min-width: 160px;
-}
-
-.filter-sort {
-  width: 148px;
-}
-
-.filter-dir {
-  width: 82px;
 }
 
 .mysql-data-table {

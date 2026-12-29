@@ -145,13 +145,15 @@ type CellInput struct {
 
 // TableRowsRequest specifies pagination, sorting, and filtering for table data.
 type TableRowsRequest struct {
-	Page      int    `json:"page"`
-	PageSize  int    `json:"pageSize"`
-	SortCol   string `json:"sortCol,omitempty"`
-	SortDir   string `json:"sortDir,omitempty"` // asc | desc
-	FilterCol string `json:"filterCol,omitempty"`
-	FilterOp  string `json:"filterOp,omitempty"` // = | != | LIKE | > | < | >= | <= | IS NULL | IS NOT NULL
-	FilterVal string `json:"filterVal,omitempty"`
+	Filter    *FilterNode `json:"filter,omitempty"`
+	Sorts     []SortRule  `json:"sorts,omitempty"`
+	Page      int         `json:"page"`
+	PageSize  int         `json:"pageSize"`
+	SortCol   string      `json:"sortCol,omitempty"`
+	SortDir   string      `json:"sortDir,omitempty"` // asc | desc
+	FilterCol string      `json:"filterCol,omitempty"`
+	FilterOp  string      `json:"filterOp,omitempty"` // = | != | LIKE | > | < | >= | <= | IS NULL | IS NOT NULL
+	FilterVal string      `json:"filterVal,omitempty"`
 }
 
 // TableRowsResult is one page of table rows.
@@ -356,6 +358,12 @@ func (s *Service) pool(connName string) (*sql.DB, profile.MySQLConn, bool, error
 
 	s.mu.Lock()
 	if old, ok := s.pools[key]; ok {
+		// Concurrent first requests may have already published the same pool.
+		if old.fingerprint == fp {
+			s.mu.Unlock()
+			_ = db.Close()
+			return old.db, c, useReader, nil
+		}
 		_ = old.db.Close()
 	}
 	s.pools[key] = &cachedPool{fingerprint: fp, db: db}
@@ -788,18 +796,6 @@ func (s *Service) DropTable(connName, database, table string) error {
 	return nil
 }
 
-var allowedFilterOps = map[string]bool{
-	"=":           true,
-	"!=":          true,
-	"LIKE":        true,
-	">":           true,
-	"<":           true,
-	">=":          true,
-	"<=":          true,
-	"IS NULL":     true,
-	"IS NOT NULL": true,
-}
-
 // QueryTableRows fetches one page of rows with optional filtering and sorting.
 func (s *Service) QueryTableRows(connName, database, table string, req TableRowsRequest) (TableRowsResult, error) {
 	if database == "" || table == "" {
@@ -812,82 +808,21 @@ func (s *Service) QueryTableRows(connName, database, table string, req TableRows
 	ctx, cancel := context.WithTimeout(context.Background(), defaultTimeout)
 	defer cancel()
 
-	page := req.Page
-	if page < 1 {
-		page = 1
-	}
-	pageSize := req.PageSize
-	if pageSize <= 0 {
-		pageSize = 50
-	}
-	if pageSize > 500 {
-		pageSize = 500
-	}
-
-	// Load valid column names and primary keys to prevent arbitrary identifier injection.
-	colSet := make(map[string]bool)
-	var pkCols []string
-	colRows, err := db.QueryContext(ctx, `
-		SELECT COLUMN_NAME, COALESCE(COLUMN_KEY, '')
-		FROM INFORMATION_SCHEMA.COLUMNS
-		WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ?
-		ORDER BY ORDINAL_POSITION ASC
-	`, database, table)
+	page, pageSize, offset := req.pagination()
+	q, err := inspectQuery(ctx, db, database, table)
 	if err != nil {
-		return TableRowsResult{}, fmt.Errorf("inspect columns of %s.%s: %w", database, table, err)
+		return TableRowsResult{}, err
 	}
-	for colRows.Next() {
-		var name, key string
-		if err := colRows.Scan(&name, &key); err == nil {
-			colSet[name] = true
-			if key == "PRI" {
-				pkCols = append(pkCols, name)
-			}
-		}
+	countSQL, dataSQL, err := q.build(database, table, req)
+	if err != nil {
+		return TableRowsResult{}, err
 	}
-	_ = colRows.Close()
-
-	var whereSQL string
-	var args []any
-	if req.FilterCol != "" && req.FilterOp != "" {
-		if !colSet[req.FilterCol] {
-			return TableRowsResult{}, fmt.Errorf("unknown filter column %q", req.FilterCol)
-		}
-		op := strings.ToUpper(strings.TrimSpace(req.FilterOp))
-		if !allowedFilterOps[op] {
-			return TableRowsResult{}, fmt.Errorf("unsupported filter operator %q", req.FilterOp)
-		}
-		if op == "IS NULL" || op == "IS NOT NULL" {
-			whereSQL = fmt.Sprintf(" WHERE %s %s", quoteIdent(req.FilterCol), op)
-		} else {
-			whereSQL = fmt.Sprintf(" WHERE %s %s ?", quoteIdent(req.FilterCol), op)
-			args = append(args, req.FilterVal)
-		}
-	}
-
-	var orderSQL string
-	if req.SortCol != "" {
-		if !colSet[req.SortCol] {
-			return TableRowsResult{}, fmt.Errorf("unknown sort column %q", req.SortCol)
-		}
-		dir := "ASC"
-		if strings.EqualFold(req.SortDir, "desc") {
-			dir = "DESC"
-		}
-		orderSQL = fmt.Sprintf(" ORDER BY %s %s", quoteIdent(req.SortCol), dir)
-	}
-
-	fqTable := quoteIdent(database) + "." + quoteIdent(table)
 	start := time.Now()
-
 	var total int64
-	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM "+fqTable+whereSQL, args...).Scan(&total); err != nil {
+	if err := db.QueryRowContext(ctx, countSQL, q.args...).Scan(&total); err != nil {
 		return TableRowsResult{}, fmt.Errorf("count rows: %w", err)
 	}
-
-	offset := (page - 1) * pageSize
-	dataArgs := append(append([]any{}, args...), pageSize, offset)
-	rows, err := db.QueryContext(ctx, fmt.Sprintf("SELECT * FROM %s%s%s LIMIT ? OFFSET ?", fqTable, whereSQL, orderSQL), dataArgs...)
+	rows, err := db.QueryContext(ctx, dataSQL, q.args...)
 	if err != nil {
 		return TableRowsResult{}, fmt.Errorf("query rows: %w", err)
 	}
@@ -906,7 +841,7 @@ func (s *Service) QueryTableRows(connName, database, table string, req TableRows
 		PageSize:   pageSize,
 		HasMore:    int64(offset+len(data)) < total,
 		ElapsedMs:  time.Since(start).Milliseconds(),
-		PrimaryKey: pkCols,
+		PrimaryKey: q.primary,
 	}, nil
 }
 

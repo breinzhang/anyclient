@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from "vue";
+import { computed, ref } from "vue";
 import AppButton from "./ui/AppButton.vue";
 import AppIconButton from "./ui/AppIconButton.vue";
 import AppIcon from "./ui/AppIcon.vue";
@@ -12,7 +12,7 @@ import { useAnchoredMenu, type MenuItem } from "../lib/menu";
 import { copyText } from "../lib/clipboard";
 import { confirm, toast } from "../lib/feedback";
 import { errMsg } from "../lib/state";
-import { findDangerousSQLWarning, formatSQL } from "../lib/sqlTools";
+import { findDangerousSQLWarning, formatSQL, tableSelectSQL, quoteMySQLIdentifier } from "../lib/sqlTools";
 import * as MySQL from "../../bindings/github.com/brein/awstool/internal/mysqlsvc/service";
 import type { Cell, SQLResult, StatementResult } from "../../bindings/github.com/brein/awstool/internal/mysqlsvc/models";
 
@@ -33,7 +33,7 @@ const emit = defineEmits<{
 
 const editorRef = ref<InstanceType<typeof CodeSqlEditor> | null>(null);
 const fileInputRef = ref<HTMLInputElement | null>(null);
-const sqlText = ref("");
+const sqlText = ref(props.defaultTable ? tableSelectSQL(props.defaultTable) : "");
 const maxRows = ref("500");
 const running = ref(false);
 const errorText = ref("");
@@ -78,20 +78,11 @@ function saveHistory(conn: string, list: string[]) {
 
 const history = ref<string[]>(loadHistory(props.connName));
 
-watch(
-  () => props.connName,
-  (next) => {
-    history.value = loadHistory(next);
-    result.value = null;
-    errorText.value = "";
-    activeStmtIdx.value = 0;
-  }
-);
-
 const quickSnippets = computed(() => {
-  const tbl = props.defaultTable ? `\`${props.defaultTable}\`` : "`table_name`";
+  const table = props.defaultTable || "table_name";
+  const tbl = quoteMySQLIdentifier(table);
   const list = [
-    { label: "sel · 查询", sql: `SELECT *\nFROM ${tbl}\nLIMIT 100;`, autoRun: !!props.defaultTable },
+    { label: "sel · 查询", sql: tableSelectSQL(table), autoRun: !!props.defaultTable },
     { label: "joi · 联表", sql: `SELECT a.*, b.*\nFROM ${tbl} a\nINNER JOIN other_table b ON a.id = b.ref_id\nLIMIT 100;`, autoRun: false },
     { label: "SHOW TABLES", sql: "SHOW TABLES;", autoRun: true },
     { label: "PROCESSLIST", sql: "SHOW PROCESSLIST;", autoRun: true },
@@ -221,6 +212,10 @@ async function onImportFileChange(e: Event) {
 }
 
 function setSQL(text: string, autoRun = false) {
+  if (text !== sqlText.value) {
+    result.value = null;
+    activeStmtIdx.value = 0;
+  }
   sqlText.value = text;
   errorText.value = "";
   if (autoRun) {

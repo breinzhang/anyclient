@@ -7,6 +7,21 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.4.1] - 2026-12-30
+
+### Fixed
+
+- Restore MySQL filter and sort fields when table metadata and rows load concurrently.
+- Keep MySQL connections open during concurrent startup requests and support timeouts over SSH tunnels.
+- Refresh export previews when options change so downloads respect row limits and schema-only settings.
+- Restore double-click navigation in ER diagrams and preserve styles in exported SVG files.
+- Remove the duplicate New Connection button from empty connection lists.
+
+### Added
+
+- Combine MySQL filters with nested AND/OR groups, ranges, lists and text matching. Save filters per table and sort by multiple columns.
+- Preview the generated SQL and open it in the editor. Keep the editor and results when switching back to the data grid.
+
 ## [0.4.0] - 2026-12-26
 
 ### Added
@@ -110,7 +125,8 @@ First public release.
 - Installers for macOS Apple Silicon (DMG / ZIP) and Windows x64 (NSIS /
   portable ZIP), plus an npm launcher with per-platform packages.
 
-[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/breinzhang/anyclient/compare/v0.4.1...HEAD
+[0.4.1]: https://github.com/breinzhang/anyclient/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/breinzhang/anyclient/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/breinzhang/anyclient/compare/v0.2.2...v0.3.0
 [0.2.2]: https://github.com/breinzhang/anyclient/compare/v0.2.1...v0.2.2

@@ -28,12 +28,14 @@ const props = withDefaults(
     current?: string | null;
     label?: string;
     resizeKey?: string;
+    remoteSort?: { key: string; descending: boolean }[];
   }>(),
   { selected: () => [] }
 );
 
 const emit = defineEmits<{
   (e: "update:selected", keys: string[]): void;
+  (e: "sort", key: string): void;
   (e: "row-click", row: T): void;
   (e: "row-open", row: T): void;
 }>();
@@ -49,7 +51,7 @@ const sortDir = ref<1 | -1>(1);
 const sortAnnouncement = ref("");
 
 const sorted = computed(() => {
-  if (!sortKey.value) return props.rows;
+  if (props.remoteSort || !sortKey.value) return props.rows;
   const col = props.columns.find((c) => c.key === sortKey.value);
   if (!col) return props.rows;
   const dir = sortDir.value;
@@ -68,6 +70,7 @@ const sorted = computed(() => {
 
 function toggleSort(col: TableColumn<T>) {
   if (!col.sortable) return;
+  if (props.remoteSort) return emit("sort", col.key);
   if (sortKey.value !== col.key) {
     sortKey.value = col.key;
     sortDir.value = 1;
@@ -82,6 +85,14 @@ function toggleSort(col: TableColumn<T>) {
   } else {
     sortAnnouncement.value = `已取消按 ${col.title} 排序`;
   }
+}
+
+function direction(key: string) {
+  if (props.remoteSort) {
+    const rule = props.remoteSort.find(s => s.key === key);
+    return rule ? (rule.descending ? "descending" : "ascending") : undefined;
+  }
+  return sortKey.value === key ? (sortDir.value === 1 ? "ascending" : "descending") : undefined;
 }
 
 // --- selection --------------------------------------------------------------
@@ -253,7 +264,7 @@ function styleOf(col: TableColumn<T>) {
                 { 'is-sticky': col.sticky, 'is-sortable': col.sortable, 'is-primary': col.primary },
               ]"
               :style="styleOf(col)"
-              :aria-sort="sortKey === col.key ? (sortDir === 1 ? 'ascending' : 'descending') : undefined"
+              :aria-sort="direction(col.key)"
             >
               <button
                 v-if="col.sortable"
@@ -263,10 +274,10 @@ function styleOf(col: TableColumn<T>) {
               >
                 <span class="table__th-title">{{ col.title }}</span>
                 <AppIcon
-                  :name="sortKey === col.key && sortDir === -1 ? 'chevronUp' : 'chevronDown'"
+                  :name="direction(col.key) === 'descending' ? 'chevronUp' : 'chevronDown'"
                   :size="14"
                   class="table__sort"
-                  :class="{ 'is-on': sortKey === col.key }"
+                  :class="{ 'is-on': !!direction(col.key) }"
                 />
               </button>
               <span v-else class="table__th-inner">

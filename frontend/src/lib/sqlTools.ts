@@ -286,3 +286,11 @@ export function inferMockKind(colName: string, columnType: string, extra?: strin
   }
   return { kind: "text", values: "" };
 }
+
+export function quoteMySQLIdentifier(name: string): string {
+  return "`" + name.replaceAll("`", "``") + "`";
+}
+
+export function tableSelectSQL(table: string): string {
+  return `SELECT *\nFROM ${quoteMySQLIdentifier(table)}\nLIMIT 100;`;
+}

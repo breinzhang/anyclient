@@ -148,6 +148,10 @@ export function ListTables(connName: string, database: string): $CancellableProm
     return $Call.ByID(4065724125, connName, database);
 }
 
+export function PreviewTableSQL(connName: string, database: string, table: string, req: $models.TableRowsRequest): $CancellablePromise<string> {
+    return $Call.ByID(1269612948, connName, database, table, req);
+}
+
 /**
  * QueryTableRows fetches one page of rows with optional filtering and sorting.
  */

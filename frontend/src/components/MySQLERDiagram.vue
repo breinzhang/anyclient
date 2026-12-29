@@ -161,7 +161,7 @@ function onPointerDown(e: PointerEvent) {
   dragStartY = e.clientY;
   panStartX = panX.value;
   panStartY = panY.value;
-  (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+  (e.target as Element).setPointerCapture(e.pointerId);
 }
 
 function onPointerMove(e: PointerEvent) {
@@ -170,18 +170,24 @@ function onPointerMove(e: PointerEvent) {
   panY.value = panStartY + (e.clientY - dragStartY);
 }
 
-function onPointerUp(e: PointerEvent) {
+function onPointerUp() {
   if (!dragging.value) return;
   dragging.value = false;
-  if ((e.currentTarget as HTMLElement).hasPointerCapture(e.pointerId)) {
-    (e.currentTarget as HTMLElement).releasePointerCapture(e.pointerId);
-  }
 }
 
 function exportSVG() {
   const svg = svgRef.value;
   if (!svg) return;
-  const serialized = new XMLSerializer().serializeToString(svg);
+  const copy = svg.cloneNode(true) as SVGSVGElement;
+  copy.removeAttribute("style");
+  const elements = svg.querySelectorAll("*");
+  copy.querySelectorAll("*").forEach((node, i) => {
+    const style = getComputedStyle(elements[i]);
+    for (const property of ["fill", "stroke", "stroke-width", "font-family", "font-size", "font-weight"]) {
+      node.setAttribute(property, style.getPropertyValue(property));
+    }
+  });
+  const serialized = new XMLSerializer().serializeToString(copy);
   const blob = new Blob([serialized], { type: "image/svg+xml;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

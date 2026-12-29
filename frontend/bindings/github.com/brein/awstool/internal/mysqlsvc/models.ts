@@ -188,6 +188,14 @@ export interface ExportResult {
     "rowCount": number;
 }
 
+export interface FilterNode {
+    "logic"?: string;
+    "children"?: FilterNode[] | null;
+    "column"?: string;
+    "op"?: string;
+    "values"?: string[] | null;
+}
+
 /**
  * IndexInfo describes one table index.
  */
@@ -255,6 +263,11 @@ export interface ServerInfo {
     "auroraInstances"?: AuroraInstance[] | null;
 }
 
+export interface SortRule {
+    "column": string;
+    "direction": string;
+}
+
 /**
  * StatementResult holds the outcome of one executed SQL statement.
  */
@@ -274,6 +287,8 @@ export interface StatementResult {
  * TableRowsRequest specifies pagination, sorting, and filtering for table data.
  */
 export interface TableRowsRequest {
+    "filter"?: FilterNode | null;
+    "sorts"?: SortRule[] | null;
     "page": number;
     "pageSize": number;
     "sortCol"?: string;

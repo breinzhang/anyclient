@@ -105,6 +105,9 @@ func registerSSHDialer(c profile.MySQLConn) (string, error) {
 			if err != nil {
 				return nil, fmt.Errorf("dial SSH bastion %s: %w", sshAddr, err)
 			}
+			if deadline, ok := ctx.Deadline(); ok {
+				_ = rawConn.SetDeadline(deadline)
+			}
 			cConn, chans, reqs, err := ssh.NewClientConn(rawConn, sshAddr, sshCfg)
 			if err != nil {
 				_ = rawConn.Close()
@@ -116,7 +119,8 @@ func registerSSHDialer(c profile.MySQLConn) (string, error) {
 				_ = client.Close()
 				return nil, fmt.Errorf("SSH tunnel dial %s: %w", targetAddr, err)
 			}
-			return &sshTunneledConn{Conn: tunConn, client: client}, nil
+			_ = rawConn.SetDeadline(time.Time{})
+			return &sshTunneledConn{Conn: tunConn, transport: rawConn, client: client}, nil
 		})
 		sshDialers[netName] = true
 	}
@@ -125,7 +129,21 @@ func registerSSHDialer(c profile.MySQLConn) (string, error) {
 
 type sshTunneledConn struct {
 	net.Conn
-	client *ssh.Client
+	transport net.Conn
+	client    *ssh.Client
+}
+
+// Each tunnel owns one TCP transport. SSH channels themselves reject deadlines.
+func (s *sshTunneledConn) SetDeadline(t time.Time) error {
+	return s.transport.SetDeadline(t)
+}
+
+func (s *sshTunneledConn) SetReadDeadline(t time.Time) error {
+	return s.transport.SetReadDeadline(t)
+}
+
+func (s *sshTunneledConn) SetWriteDeadline(t time.Time) error {
+	return s.transport.SetWriteDeadline(t)
 }
 
 func (s *sshTunneledConn) Close() error {

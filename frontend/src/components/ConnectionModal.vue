@@ -514,10 +514,7 @@ function metaOf(c: AWSConn | RedisConn | MySQLConn): string {
 <template>
   <AppModal v-model:open="connModal.open" :title="title" :width="620" :close-on-overlay="!saving" :close-on-esc="!saving">
     <div v-if="mode === 'list'" class="conns">
-      <div v-if="conns.length === 0" class="conns__empty">
-        <p class="t-2">尚未添加任何连接</p>
-        <AppButton variant="primary" size="sm" icon="plus" @click="openCreate">新建连接</AppButton>
-      </div>
+      <p v-if="conns.length === 0" class="conns__empty t-2">暂无连接</p>
       <div
         v-for="c in conns"
         :key="c.name"
@@ -868,10 +865,6 @@ function metaOf(c: AWSConn | RedisConn | MySQLConn): string {
 }
 
 .conns__empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s3);
   padding: var(--s8) 0;
   text-align: center;
 }
